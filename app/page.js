@@ -1,103 +1,183 @@
-import Image from "next/image";
+"use client";
+
+import { useEffect, useState } from "react";
+// Fetch latest Yu-Gi-Oh cards for the Latest Card Releases section
+function useLatestCards(count = 5) {
+  const [latestCards, setLatestCards] = useState([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    async function fetchLatest() {
+      setLoading(true);
+      try {
+        const res = await fetch(
+          `https://db.ygoprodeck.com/api/v7/cardinfo.php?num=${count}&offset=0&sort=new`
+        );
+        const data = await res.json();
+        setLatestCards(data.data ? data.data.slice(0, count) : []);
+      } catch {
+        setLatestCards([]);
+      }
+      setLoading(false);
+    }
+    fetchLatest();
+  }, [count]);
+  return { latestCards, loading };
+}
+
+import Navbar from "../components/Navbar";
+import Footer from "../components/Footer";
+import Link from "next/link";
+
+// Inline SVG for right arrow
+const ChevronRight = () => (
+  <svg
+    width="16"
+    height="16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    viewBox="0 0 24 24"
+    className="ml-1 inline"
+  >
+    <path d="M9 18l6-6-6-6" />
+  </svg>
+);
 
 export default function Home() {
+  const { latestCards, loading: loadingLatest } = useLatestCards(5);
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              app/page.js
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
-
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+    <div className="w-full min-h-screen flex flex-col bg-gray-950">
+      <Navbar />
+      {/* Hero Section */}
+      <div
+        className="bg-cover bg-center h-96 flex items-center justify-center"
+        style={{
+          backgroundImage: "url('/images/moving-cards.gif')",
+          backgroundBlendMode: "overlay",
+          backgroundColor: "rgba(0, 0, 0, 0.7)",
+        }}
+      >
+        <div className="text-center px-4">
+          <h1 className="text-5xl font-bold text-yellow-500 mb-4">YU-GI-OH!</h1>
+          <p className="text-xl text-white mb-6">
+            Enter the world of dueling monsters
+          </p>
+          <div className="flex flex-wrap justify-center gap-4">
+            <Link
+              href="/catalog"
+              className="bg-yellow-600 hover:bg-yellow-700 text-white font-bold py-2 px-6 rounded-lg transition-colors"
+            >
+              Browse Cards
+            </Link>
+            <Link
+              href="/game"
+              className="bg-gray-700 hover:bg-gray-800 text-white font-bold py-2 px-6 rounded-lg border border-yellow-600 transition-colors"
+            >
+              Play Game
+            </Link>
+          </div>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+      </div>
+      {/* Features Section */}
+      <div className="max-w-7xl mx-auto py-12 px-4 sm:px-6 lg:px-8">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          <div className="bg-gray-800 p-6 rounded-lg border border-gray-700 hover:border-yellow-600 transition-colors">
+            <h2 className="text-2xl font-bold text-yellow-500 mb-4">
+              Card Catalog
+            </h2>
+            <p className="text-gray-300 mb-4">
+              Explore thousands of Yu-Gi-Oh! cards from all generations and
+              sets.
+            </p>
+            <Link
+              href="/catalog"
+              className="inline-flex items-center text-yellow-500 hover:text-yellow-400"
+            >
+              Browse cards <ChevronRight />
+            </Link>
+          </div>
+          <div className="bg-gray-800 p-6 rounded-lg border border-gray-700 hover:border-yellow-600 transition-colors">
+            <h2 className="text-2xl font-bold text-yellow-500 mb-4">
+              Duel Simulator
+            </h2>
+            <p className="text-gray-300 mb-4">
+              Test your skills in our online duel simulator and challenge other
+              duelists.
+            </p>
+            <Link
+              href="/game"
+              className="inline-flex items-center text-yellow-500 hover:text-yellow-400"
+            >
+              Start dueling <ChevronRight />
+            </Link>
+          </div>
+          <div className="bg-gray-800 p-6 rounded-lg border border-gray-700 hover:border-yellow-600 transition-colors">
+            <h2 className="text-2xl font-bold text-yellow-500 mb-4">
+              Deck Builder
+            </h2>
+            <p className="text-gray-300 mb-4">
+              Create and save your custom decks to use in duels or share with
+              friends.
+            </p>
+            <Link
+              href="/deckbuilder"
+              className="inline-flex items-center text-yellow-500 hover:text-yellow-400"
+            >
+              Build a deck <ChevronRight />
+            </Link>
+          </div>
+        </div>
+      </div>
+      {/* Latest Cards Section */}
+      <div className="bg-gray-800 py-12">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <h2 className="text-3xl font-bold text-yellow-500 mb-8 text-center">
+            Latest Card Releases
+          </h2>
+          {loadingLatest ? (
+            <div className="text-center text-white">
+              Loading latest cards...
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
+              {latestCards.map((card) => (
+                <div
+                  key={card.id}
+                  className="bg-gray-900 rounded-lg overflow-hidden border border-gray-700 hover:border-yellow-600 transition-transform hover:-translate-y-1"
+                >
+                  <img
+                    src={
+                      card.card_images?.[0]?.image_url_small ||
+                      "/images/background.png"
+                    }
+                    alt={card.name}
+                    className="w-full aspect-[3/4] object-cover"
+                  />
+                  <div className="p-3">
+                    <h3 className="text-sm font-medium text-white truncate">
+                      {card.name}
+                    </h3>
+                    <p className="text-xs text-gray-400 truncate">
+                      {card.type || card.race || "Yu-Gi-Oh! Card"}
+                    </p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="text-center mt-8">
+            <Link
+              href="/catalog"
+              className="inline-flex items-center text-yellow-500 hover:text-yellow-400"
+            >
+              View all cards <ChevronRight />
+            </Link>
+          </div>
+        </div>
+      </div>
+      <Footer />
     </div>
   );
 }
