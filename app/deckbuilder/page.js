@@ -108,7 +108,7 @@ const TrashIcon = (props) => (
 // Banlist lookup (name -> status)
 function getCardLimit(card, banlistLookup) {
   const ban = banlistLookup[card.name];
-  if (ban === "Banned") return 0;
+  if (ban === "Forbidden") return 0;
   if (ban === "Limited") return 1;
   if (ban === "Semi-Limited") return 2;
   return 3;
@@ -126,6 +126,59 @@ export default function DeckBuilderPage() {
   const [deckName, setDeckName] = useState("New Deck");
   const [deckDescription, setDeckDescription] = useState("");
   const [showSavedDecks, setShowSavedDecks] = useState(false);
+  const [savedDecks, setSavedDecks] = useState([]);
+  // Load saved decks from localStorage
+  useEffect(() => {
+    const decks = JSON.parse(localStorage.getItem("savedDecks")) || [];
+    setSavedDecks(decks);
+  }, []);
+
+  // Save all decks to localStorage when savedDecks changes
+  useEffect(() => {
+    localStorage.setItem("savedDecks", JSON.stringify(savedDecks));
+  }, [savedDecks]);
+  // Save current deck as a new deck (or overwrite if name matches)
+  const saveCurrentDeck = () => {
+    if (!deckName.trim()) {
+      alert("Please enter a deck name.");
+      return;
+    }
+    const newDeck = {
+      name: deckName.trim(),
+      description: deckDescription,
+      cards: deck,
+      savedAt: new Date().toISOString(),
+    };
+    // Overwrite if deck with same name exists
+    const idx = savedDecks.findIndex((d) => d.name === newDeck.name);
+    let updatedDecks;
+    if (idx !== -1) {
+      if (!window.confirm(`Overwrite existing deck '${newDeck.name}'?`)) return;
+      updatedDecks = [...savedDecks];
+      updatedDecks[idx] = newDeck;
+    } else {
+      updatedDecks = [...savedDecks, newDeck];
+    }
+    setSavedDecks(updatedDecks);
+    alert("Deck saved!");
+  };
+
+  // Load a saved deck by name
+  const loadDeckByName = (name) => {
+    const found = savedDecks.find((d) => d.name === name);
+    if (found) {
+      setDeck(found.cards);
+      setDeckName(found.name);
+      setDeckDescription(found.description || "");
+      setShowSavedDecks(false);
+    }
+  };
+
+  // Delete a saved deck
+  const deleteDeckByName = (name) => {
+    if (!window.confirm(`Delete deck '${name}'?`)) return;
+    setSavedDecks(savedDecks.filter((d) => d.name !== name));
+  };
   const [page, setPage] = useState(0);
   const [selectedCard, setSelectedCard] = useState(null);
   const limit = 18;
@@ -210,8 +263,9 @@ export default function DeckBuilderPage() {
       alert("Deck limit reached (40 cards).");
       return;
     }
-    // Debug: log card and banlist_info
-    console.log("Adding card:", card.name, card.banlist_info);
+    // Log card name and ban_tcg status
+    const banStatus = card.banlist_info?.ban_tcg || "Not listed";
+    console.log(`Added card: ${card.name} | TCG Ban Status: ${banStatus}`);
     const cardLimit = getCardLimit(card, banlistLookup);
     // Enforce banlist: if forbidden, block immediately
     if (cardLimit === 0) {
@@ -571,15 +625,74 @@ export default function DeckBuilderPage() {
                     )}
                   </div>
                 </div>
-                {/* Save Button */}
-                <button
-                  className="w-full px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white rounded-md flex items-center justify-center"
-                  onClick={() =>
-                    alert("Deck saved! (implement save logic as needed)")
-                  }
-                >
-                  <SaveIcon size={18} className="mr-2" /> Save Deck
-                </button>
+                {/* Save/Load Buttons */}
+                <div className="flex gap-2 mb-2">
+                  <button
+                    className="flex-1 px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white rounded-md flex items-center justify-center"
+                    onClick={saveCurrentDeck}
+                  >
+                    <SaveIcon size={18} className="mr-2" /> Save Deck
+                  </button>
+                  <button
+                    className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-md flex items-center justify-center"
+                    onClick={() => setShowSavedDecks(true)}
+                  >
+                    Load Deck
+                  </button>
+                </div>
+
+                {/* Saved Decks Modal */}
+                {showSavedDecks && (
+                  <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-60">
+                    <div className="bg-gray-800 rounded-lg p-6 w-full max-w-md border border-gray-600 relative">
+                      <button
+                        className="absolute top-2 right-2 text-gray-400 hover:text-white"
+                        onClick={() => setShowSavedDecks(false)}
+                        title="Close"
+                      >
+                        ×
+                      </button>
+                      <h3 className="text-lg font-bold text-white mb-4">
+                        Load Saved Deck
+                      </h3>
+                      {savedDecks.length === 0 ? (
+                        <p className="text-gray-400">No saved decks found.</p>
+                      ) : (
+                        <ul className="space-y-3 max-h-64 overflow-y-auto">
+                          {savedDecks.map((d) => (
+                            <li
+                              key={d.name}
+                              className="flex items-center justify-between bg-gray-700 rounded p-2"
+                            >
+                              <div>
+                                <div className="font-semibold text-white">
+                                  {d.name}
+                                </div>
+                                <div className="text-xs text-gray-400">
+                                  {d.description}
+                                </div>
+                              </div>
+                              <div className="flex gap-2">
+                                <button
+                                  className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs"
+                                  onClick={() => loadDeckByName(d.name)}
+                                >
+                                  Load
+                                </button>
+                                <button
+                                  className="px-2 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-xs"
+                                  onClick={() => deleteDeckByName(d.name)}
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>

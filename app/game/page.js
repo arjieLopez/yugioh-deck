@@ -1,5 +1,45 @@
 "use client";
-import React, { useState } from "react";
+// Helper to fetch TCG card image by name
+async function fetchTCGCardImage(name) {
+  try {
+    const res = await fetch(
+      `https://db.ygoprodeck.com/api/v7/cardinfo.php?name=${encodeURIComponent(
+        name
+      )}&banlist=tcg`
+    );
+    const data = await res.json();
+    if (data.data && data.data.length > 0) {
+      return (
+        data.data[0].card_images?.[0]?.image_url_small ||
+        data.data[0].card_images?.[0]?.image_url
+      );
+    }
+  } catch {}
+  return null;
+}
+import React, { useState, useEffect } from "react";
+// Fetch TCG images for all cards in hand
+function useTCGHandImages(playerHand) {
+  const [tcgImages, setTcgImages] = useState({});
+  useEffect(() => {
+    let ignore = false;
+    async function fetchAll() {
+      const newImages = {};
+      await Promise.all(
+        playerHand.map(async (card, idx) => {
+          const img = await fetchTCGCardImage(card.name);
+          newImages[idx] = img;
+        })
+      );
+      if (!ignore) setTcgImages(newImages);
+    }
+    fetchAll();
+    return () => {
+      ignore = true;
+    };
+  }, [playerHand]);
+  return tcgImages;
+}
 import Navbar from "../../components/Navbar";
 import Footer from "../../components/Footer";
 import { DragDropContext, Droppable, Draggable } from "@hello-pangea/dnd";
@@ -54,120 +94,253 @@ const MinusIcon = (props) => (
     <line x1="5" y1="12" x2="19" y2="12" />
   </svg>
 );
-// Mock data for demonstration
-const mockPlayerDeck = [
-  {
-    id: "card-1",
-    name: "Dark Magician",
-    type: "Monster",
-    atk: 2500,
-    def: 2100,
-    image:
-      "https://images.unsplash.com/photo-1559480671-5c95a2e8ffb0?ixlib=rb-1.2.1&auto=format&fit=crop&w=300&q=80",
-  },
-  {
-    id: "card-2",
-    name: "Blue-Eyes White Dragon",
-    type: "Monster",
-    atk: 3000,
-    def: 2500,
-    image:
-      "https://images.unsplash.com/photo-1559480671-5c95a2e8ffb0?ixlib=rb-1.2.1&auto=format&fit=crop&w=300&q=80",
-  },
-  {
-    id: "card-3",
-    name: "Monster Reborn",
-    type: "Spell",
-    image:
-      "https://images.unsplash.com/photo-1559480671-5c95a2e8ffb0?ixlib=rb-1.2.1&auto=format&fit=crop&w=300&q=80",
-  },
-  {
-    id: "card-4",
-    name: "Mirror Force",
-    type: "Trap",
-    image:
-      "https://images.unsplash.com/photo-1559480671-5c95a2e8ffb0?ixlib=rb-1.2.1&auto=format&fit=crop&w=300&q=80",
-  },
-  {
-    id: "card-5",
-    name: "Kuriboh",
-    type: "Monster",
-    atk: 300,
-    def: 200,
-    image:
-      "https://images.unsplash.com/photo-1559480671-5c95a2e8ffb0?ixlib=rb-1.2.1&auto=format&fit=crop&w=300&q=80",
-  },
-];
+// Utility to shuffle an array
+function shuffleArray(array) {
+  const arr = [...array];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 const Game = () => {
-  const [playerHand, setPlayerHand] = useState(mockPlayerDeck.slice(0, 3));
-  const [playerField, setPlayerField] = useState([]);
-  const [lifePoints, setLifePoints] = useState(8000);
-  const [opponentLifePoints, setOpponentLifePoints] = useState(8000);
-  const [turnCount, setTurnCount] = useState(1);
-  const [isPlayerTurn, setIsPlayerTurn] = useState(true);
+  const [savedDecks, setSavedDecks] = useState([]);
+  const [selectedDeckName, setSelectedDeckName] = useState("");
+  const [playerDeck, setPlayerDeck] = useState([]); // The draw pile
+  const [playerHand, setPlayerHand] = useState([]);
+  // Separate monster and spell/trap zones for player
+  const [playerMonsters, setPlayerMonsters] = useState([]); // max 5
+  const [playerSpells, setPlayerSpells] = useState([]); // max 5
+  // Opponent state
+  const [opponentDeck, setOpponentDeck] = useState([]);
+  const [opponentHand, setOpponentHand] = useState([]);
+  const [opponentMonsters, setOpponentMonsters] = useState([]); // max 5
+  const [opponentSpells, setOpponentSpells] = useState([]); // max 5
+  const [lifePoints, setLifePoints] = useState(8000); // Player life points
+  const [opponentLifePoints, setOpponentLifePoints] = useState(8000); // Opponent life points
+  const [turnCount, setTurnCount] = useState(1); // Turn counter
+  // New state for turn and phase
+  const [turnPlayer, setTurnPlayer] = useState("player"); // "player" or "opponent"
+  // Phase state machine: "Draw Phase", "Main Phase", "Battle Phase", "End Phase"
+  const [phase, setPhase] = useState("Draw Phase");
+  // Track normal summon usage
+  const [normalSummonUsed, setNormalSummonUsed] = useState(false);
+  // Phase logic
+  function startDrawPhase() {
+    if (turnPlayer === "player") {
+      if (playerDeck.length === 0) {
+        alert("You lose! No cards left to draw.");
+        return;
+      }
+      const [drawn, ...rest] = playerDeck;
+      setPlayerHand([...playerHand, drawn]);
+      setPlayerDeck(rest);
+    } else {
+      if (opponentDeck.length === 0) {
+        alert("Opponent loses! No cards left to draw.");
+        return;
+      }
+      const [drawn, ...rest] = opponentDeck;
+      setOpponentHand([...opponentHand, drawn]);
+      setOpponentDeck(rest);
+    }
+    setPhase("Main Phase");
+    setNormalSummonUsed(false); // Reset summon flag at start of turn
+  }
+
+  function handleEndPhase() {
+    if (turnPlayer === "player" && playerHand.length > 6) {
+      setPlayerHand(playerHand.slice(0, 6));
+    } else if (turnPlayer === "opponent" && opponentHand.length > 6) {
+      setOpponentHand(opponentHand.slice(0, 6));
+    }
+  }
+
+  function nextPhase() {
+    if (phase === "Draw Phase") {
+      startDrawPhase();
+    } else if (phase === "Main Phase") {
+      setPhase("Battle Phase");
+    } else if (phase === "Battle Phase") {
+      setPhase("End Phase");
+    } else if (phase === "End Phase") {
+      handleEndPhase();
+      setTurnPlayer(turnPlayer === "player" ? "opponent" : "player");
+      setPhase("Draw Phase");
+    }
+  }
+  const [showDeckSelect, setShowDeckSelect] = useState(true); // Show deck selection
+  const tcgImages = useTCGHandImages(playerHand);
+  // Load saved decks from localStorage on mount
+  useEffect(() => {
+    const decks = JSON.parse(localStorage.getItem("savedDecks")) || [];
+    setSavedDecks(decks);
+  }, []);
+
+  // When a deck is selected, shuffle and set as draw pile, draw initial hand
+  useEffect(() => {
+    if (!selectedDeckName) return;
+    const found = savedDecks.find((d) => d.name === selectedDeckName);
+    if (found) {
+      // Convert deck cards to game format (add image fallback)
+      const deckCards = found.cards.map((card, idx) => ({
+        ...card,
+        id: card.id ? String(card.id) + "-" + idx : "card-" + idx,
+        image:
+          card.card_images?.[0]?.image_url_small ||
+          card.card_images?.[0]?.image_url ||
+          "/images/background.png",
+      }));
+      const shuffled = shuffleArray(deckCards);
+      setPlayerDeck(shuffled.slice(5)); // remaining cards after opening hand
+      setPlayerHand(shuffled.slice(0, 5));
+      setPlayerMonsters([]);
+      setOpponentDeck(shuffled.slice(5)); // Opponent's deck
+      setOpponentHand(shuffled.slice(0, 5)); // Opponent's hand
+      setOpponentMonsters([]); // Opponent's field
+      setLifePoints(8000); // Player life points
+      setOpponentLifePoints(8000); // Opponent life points
+      setTurnCount(1); // Turn counter
+      setTurnPlayer("player"); // Start with player turn
+      setPhase("Draw Phase"); // Start at draw phase
+      setShowDeckSelect(false); // Hide deck selection
+    }
+  }, [selectedDeckName, savedDecks]);
   // Handle drag and drop
   const onDragEnd = (result) => {
     const { source, destination } = result;
-    // Dropped outside a droppable area
-    if (!destination) {
-      return;
-    }
+    if (!destination) return;
+
     // Moving within the same list
     if (source.droppableId === destination.droppableId) {
+      // Hand
       if (source.droppableId === "player-hand") {
         const newHand = [...playerHand];
         const [removed] = newHand.splice(source.index, 1);
         newHand.splice(destination.index, 0, removed);
         setPlayerHand(newHand);
-      } else if (source.droppableId === "player-field") {
-        const newField = [...playerField];
-        const [removed] = newField.splice(source.index, 1);
-        newField.splice(destination.index, 0, removed);
-        setPlayerField(newField);
+      } else if (source.droppableId === "player-monsters") {
+        const newMonsters = [...playerMonsters];
+        const [removed] = newMonsters.splice(source.index, 1);
+        newMonsters.splice(destination.index, 0, removed);
+        setPlayerMonsters(newMonsters);
+      } else if (source.droppableId === "player-spells") {
+        const newSpells = [...playerSpells];
+        const [removed] = newSpells.splice(source.index, 1);
+        newSpells.splice(destination.index, 0, removed);
+        setPlayerSpells(newSpells);
+      } else if (source.droppableId === "opponent-hand") {
+        const newHand = [...opponentHand];
+        const [removed] = newHand.splice(source.index, 1);
+        newHand.splice(destination.index, 0, removed);
+        setOpponentHand(newHand);
+      } else if (source.droppableId === "opponent-monsters") {
+        const newMonsters = [...opponentMonsters];
+        const [removed] = newMonsters.splice(source.index, 1);
+        newMonsters.splice(destination.index, 0, removed);
+        setOpponentMonsters(newMonsters);
+      } else if (source.droppableId === "opponent-spells") {
+        const newSpells = [...opponentSpells];
+        const [removed] = newSpells.splice(source.index, 1);
+        newSpells.splice(destination.index, 0, removed);
+        setOpponentSpells(newSpells);
       }
     }
-    // Moving from hand to field
+    // Hand to Monster Zone (Normal Summon)
     else if (
       source.droppableId === "player-hand" &&
-      destination.droppableId === "player-field"
+      destination.droppableId === "player-monsters"
     ) {
-      const newHand = [...playerHand];
-      const [removed] = newHand.splice(source.index, 1);
-      const newField = [...playerField];
-      newField.splice(destination.index, 0, removed);
-      setPlayerHand(newHand);
-      setPlayerField(newField);
+      if (turnPlayer !== "player" || phase !== "Main Phase") {
+        alert("You can only summon during your Main Phase.");
+        return;
+      }
+      if (normalSummonUsed) {
+        alert("You already Normal Summoned this turn.");
+        return;
+      }
+      if (playerMonsters.length >= 5) {
+        alert("Monster Zone full (5 cards).");
+        return;
+      }
+      const card = playerHand[source.index];
+      setPlayerHand(playerHand.filter((_, i) => i !== source.index));
+      setPlayerMonsters([...playerMonsters, card]);
+      setNormalSummonUsed(true);
     }
-    // Moving from field to hand
+    // Hand to Spell/Trap Zone
     else if (
-      source.droppableId === "player-field" &&
+      source.droppableId === "player-hand" &&
+      destination.droppableId === "player-spells"
+    ) {
+      if (playerSpells.length >= 5) {
+        alert("Spell/Trap Zone full (5 cards).");
+        return;
+      }
+      const card = playerHand[source.index];
+      setPlayerHand(playerHand.filter((_, i) => i !== source.index));
+      setPlayerSpells([...playerSpells, card]);
+    }
+    // Monster Zone to Hand (only in your own Main Phase)
+    else if (
+      source.droppableId === "player-monsters" &&
       destination.droppableId === "player-hand"
     ) {
-      const newField = [...playerField];
-      const [removed] = newField.splice(source.index, 1);
-      const newHand = [...playerHand];
-      newHand.splice(destination.index, 0, removed);
-      setPlayerField(newField);
-      setPlayerHand(newHand);
+      if (turnPlayer !== "player" || phase !== "Main Phase") {
+        alert(
+          "You can only return cards to your hand during your own Main Phase."
+        );
+        return;
+      }
+      const newMonsters = [...playerMonsters];
+      const [removed] = newMonsters.splice(source.index, 1);
+      setPlayerMonsters(newMonsters);
+      setPlayerHand([...playerHand, removed]);
     }
+    // Spell/Trap Zone to Hand (only in Main Phase)
+    else if (
+      source.droppableId === "player-spells" &&
+      destination.droppableId === "player-hand"
+    ) {
+      if (phase !== "Main Phase") {
+        alert("You can only return cards to your hand during Main Phase.");
+        return;
+      }
+      const newSpells = [...playerSpells];
+      const [removed] = newSpells.splice(source.index, 1);
+      setPlayerSpells(newSpells);
+      setPlayerHand([...playerHand, removed]);
+    }
+    // Add similar logic for opponent if needed
   };
-  // Draw a card
+  // Draw a card from the deck
   const drawCard = () => {
-    if (playerHand.length < 5) {
-      const randomIndex = Math.floor(Math.random() * mockPlayerDeck.length);
-      const newCard = {
-        ...mockPlayerDeck[randomIndex],
-        id: `card-${Date.now()}`,
-      };
-      setPlayerHand([...playerHand, newCard]);
+    if (playerDeck.length === 0) {
+      alert("No more cards in deck!");
+      return;
     }
+    const newDeck = [...playerDeck];
+    const card = newDeck.shift();
+    setPlayerDeck(newDeck);
+    setPlayerHand([...playerHand, card]);
   };
   // End turn
   const endTurn = () => {
-    setIsPlayerTurn(!isPlayerTurn);
+    // Discard if hand exceeds 6 before ending
+    if (playerHand.length > 6) {
+      const extra = playerHand.length - 6;
+      alert(`You must discard ${extra} card(s).`);
+      // Simple auto-discard from the end of the hand
+      const newHand = [...playerHand].slice(0, 6);
+      setPlayerHand(newHand);
+      // Optional: add discarded cards to a "graveyard" state
+      // setGraveyard([...graveyard, ...playerHand.slice(6)]);
+    }
+    // setIsPlayerTurn(!isPlayerTurn); // No longer needed, handled by turnPlayer/phase
     setTurnCount(turnCount + 1);
-    drawCard();
+    // Draw happens at the start of the *next* turn
   };
+
   return (
     <div className="w-full min-h-screen flex flex-col bg-gray-950">
       <Navbar />
@@ -176,13 +349,57 @@ const Game = () => {
           <h1 className="text-3xl font-bold text-yellow-500 mb-8">
             Yu-Gi-Oh! Duel Simulator
           </h1>
+
+          {/* Deck Selection Modal */}
+          {showDeckSelect && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-60">
+              <div className="bg-gray-800 rounded-lg p-6 w-full max-w-md border border-gray-600 relative">
+                <h3 className="text-lg font-bold text-white mb-4">
+                  Select a Deck
+                </h3>
+                {savedDecks.length === 0 ? (
+                  <p className="text-gray-400">
+                    No saved decks found. Please create one in the Deck Builder.
+                  </p>
+                ) : (
+                  <ul className="space-y-3 max-h-64 overflow-y-auto">
+                    {savedDecks.map((d) => (
+                      <li
+                        key={d.name}
+                        className="flex items-center justify-between bg-gray-700 rounded p-2"
+                      >
+                        <div>
+                          <div className="font-semibold text-white">
+                            {d.name}
+                          </div>
+                          <div className="text-xs text-gray-400">
+                            {d.description}
+                          </div>
+                        </div>
+                        <button
+                          className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs"
+                          onClick={() => setSelectedDeckName(d.name)}
+                        >
+                          Use Deck
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Game Board */}
           <div className="bg-gray-800 rounded-lg p-6 mb-8">
-            <div className="flex justify-between mb-6">
+            {/* Turn/Phase UI inside main board */}
+            <div className="flex justify-between mb-6 items-center">
               <div>
-                <p className="text-gray-300">Turn: {turnCount}</p>
-                <p className="text-gray-300">
-                  {isPlayerTurn ? "Your turn" : "Opponent's turn"}
+                <p className="text-gray-300 font-semibold">
+                  Turn: {turnPlayer === "player" ? "You" : "Opponent"}
+                </p>
+                <p className="text-gray-300 font-semibold">
+                  Phase: <span className="text-yellow-400">{phase}</span>
                 </p>
               </div>
               <div className="flex space-x-6">
@@ -233,16 +450,13 @@ const Game = () => {
               </div>
               <div>
                 <button
-                  className="px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:ring-offset-2 focus:ring-offset-gray-800 mb-2"
-                  onClick={drawCard}
+                  onClick={nextPhase}
+                  className="w-32 px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:ring-offset-2 focus:ring-offset-gray-800 mb-2"
+                  style={{ minWidth: "8rem" }}
                 >
-                  Draw Card
-                </button>
-                <button
-                  className="px-4 py-2 bg-gray-700 text-white rounded-md hover:bg-gray-600 focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2 focus:ring-offset-gray-800 block"
-                  onClick={endTurn}
-                >
-                  End Turn
+                  {turnPlayer === "player" && phase === "Draw Phase"
+                    ? "Draw"
+                    : "Next Phase"}
                 </button>
               </div>
             </div>
@@ -251,29 +465,18 @@ const Game = () => {
               <h2 className="text-lg font-medium text-gray-300 mb-2">
                 Opponent's Field
               </h2>
-              <div className="bg-gray-700 rounded-lg p-4 h-32 flex items-center justify-center border border-gray-600">
-                <p className="text-gray-400">
-                  Opponent's cards will appear here
-                </p>
-              </div>
-            </div>
-            {/* Player's Field */}
-            <div className="mb-8">
-              <h2 className="text-lg font-medium text-gray-300 mb-2">
-                Your Field
-              </h2>
               <DragDropContext onDragEnd={onDragEnd}>
-                <Droppable droppableId="player-field" direction="horizontal">
+                <Droppable droppableId="opponent-field" direction="horizontal">
                   {(provided) => (
                     <div
                       ref={provided.innerRef}
                       {...provided.droppableProps}
                       className="bg-gray-700 rounded-lg p-4 min-h-32 flex gap-4 border border-gray-600"
                     >
-                      {playerField.map((card, index) => (
+                      {opponentMonsters.map((card, index) => (
                         <Draggable
-                          key={card.id}
-                          draggableId={card.id}
+                          key={`${card.id}-${index}`}
+                          draggableId={`${card.id}-${index}`}
                           index={index}
                         >
                           {(provided) => (
@@ -281,10 +484,15 @@ const Game = () => {
                               ref={provided.innerRef}
                               {...provided.draggableProps}
                               {...provided.dragHandleProps}
-                              className="bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border border-gray-600"
+                              className={
+                                "bg-gray-800 rounded-md w-24 h-36 flex-shrink-0 overflow-hidden border border-gray-600 hover:border-yellow-400 transition-transform hover:-translate-y-2 hover:scale-105 hover:z-10"
+                              }
                             >
                               <img
-                                src={card.image}
+                                src={
+                                  cardImageCache[card.id.split("-")[0]] ||
+                                  "/images/background.png"
+                                }
                                 alt={card.name}
                                 className="w-full h-3/5 object-cover"
                               />
@@ -300,7 +508,56 @@ const Game = () => {
                           )}
                         </Draggable>
                       ))}
-                      {playerField.length === 0 && (
+                      {opponentMonsters.length === 0 && (
+                        <div className="w-full flex items-center justify-center">
+                          <p className="text-gray-400">
+                            Opponent’s field is empty
+                          </p>
+                        </div>
+                      )}
+                      {provided.placeholder}
+                    </div>
+                  )}
+                </Droppable>
+              </DragDropContext>
+            </div>
+            {/* Player's Field and Hand (Hand below Field, both in one DragDropContext) */}
+            <div className="mb-8">
+              <h2 className="text-lg font-medium text-gray-300 mb-2">
+                Your Field
+              </h2>
+              <DragDropContext onDragEnd={onDragEnd}>
+                {/* Player's Field */}
+                <Droppable droppableId="player-monsters" direction="horizontal">
+                  {(provided) => (
+                    <div
+                      ref={provided.innerRef}
+                      {...provided.droppableProps}
+                      className="bg-gray-700 rounded-lg p-4 min-h-32 flex gap-4 border border-gray-600 mb-6"
+                    >
+                      {playerMonsters.map((card, index) => (
+                        <Draggable
+                          key={`${card.id}-${index}`}
+                          draggableId={`${card.id}-${index}`}
+                          index={index}
+                        >
+                          {(provided) => (
+                            <div
+                              ref={provided.innerRef}
+                              {...provided.draggableProps}
+                              {...provided.dragHandleProps}
+                              className="bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border border-gray-600"
+                            >
+                              <img
+                                src={card.image}
+                                alt={card.name}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                          )}
+                        </Draggable>
+                      ))}
+                      {playerMonsters.length === 0 && (
                         <div className="w-full flex items-center justify-center">
                           <p className="text-gray-400">
                             Drag cards here to play them
@@ -311,25 +568,22 @@ const Game = () => {
                     </div>
                   )}
                 </Droppable>
-              </DragDropContext>
-            </div>
-            {/* Player's Hand */}
-            <div>
-              <h2 className="text-lg font-medium text-gray-300 mb-2">
-                Your Hand
-              </h2>
-              <DragDropContext onDragEnd={onDragEnd}>
+                {/* Player's Hand (directly below field) */}
+                <h2 className="text-lg font-medium text-gray-300 mb-2 mt-8">
+                  Your Hand
+                </h2>
                 <Droppable droppableId="player-hand" direction="horizontal">
                   {(provided) => (
                     <div
                       ref={provided.innerRef}
                       {...provided.droppableProps}
-                      className="bg-gray-700 rounded-lg p-4 flex gap-4 overflow-x-auto border border-gray-600"
+                      className="bg-gray-700 rounded-lg p-4 flex gap-4 overflow-x-auto border border-gray-600 items-center"
+                      style={{ height: "12rem" }}
                     >
                       {playerHand.map((card, index) => (
                         <Draggable
-                          key={card.id}
-                          draggableId={card.id}
+                          key={`${card.id}-${index}`}
+                          draggableId={`${card.id}-${index}`}
                           index={index}
                         >
                           {(provided) => (
@@ -337,26 +591,15 @@ const Game = () => {
                               ref={provided.innerRef}
                               {...provided.draggableProps}
                               {...provided.dragHandleProps}
-                              className="bg-gray-800 rounded-md w-24 h-36 flex-shrink-0 overflow-hidden border border-gray-600 hover:border-yellow-600 transition-transform hover:-translate-y-2"
+                              className={
+                                "bg-gray-800 rounded-md w-24 h-36 flex-shrink-0 overflow-hidden border border-gray-600 hover:border-yellow-400 transition-transform hover:-translate-y-2 hover:scale-105 hover:z-10"
+                              }
                             >
                               <img
                                 src={card.image}
                                 alt={card.name}
-                                className="w-full h-3/5 object-cover"
+                                className="w-full h-full object-cover"
                               />
-                              <div className="p-2">
-                                <p className="text-xs text-white truncate">
-                                  {card.name}
-                                </p>
-                                <p className="text-xs text-gray-400">
-                                  {card.type}
-                                </p>
-                                {card.atk !== undefined && (
-                                  <p className="text-xs text-gray-300">
-                                    ATK: {card.atk} / DEF: {card.def}
-                                  </p>
-                                )}
-                              </div>
                             </div>
                           )}
                         </Draggable>
