@@ -104,7 +104,176 @@ function shuffleArray(array) {
   return arr;
 }
 const Game = () => {
+  // Reset attack and position change status for all monsters
+  const resetAttackStatus = () => {
+    setHasAttacked([]);
+    setPlayerMonsterStates(
+      playerMonsterStates.map((state) => ({
+        ...state,
+        hasAttacked: false,
+        hasChangedPosition: false,
+      }))
+    );
+    setOpponentMonsterStates(
+      opponentMonsterStates.map((state) => ({
+        ...state,
+        hasAttacked: false,
+        hasChangedPosition: false,
+      }))
+    );
+  };
+  // Opponent AI battle logic
+  const executeOpponentBattle = async () => {
+    if (opponentMonsters.length > 0) {
+      // Find a monster that hasn't attacked yet
+      const availableAttackers = opponentMonsters.filter(
+        (_, index) => !opponentMonsterStates[index]?.hasAttacked
+      );
+      if (availableAttackers.length > 0) {
+        const attackerIndex = opponentMonsters.findIndex(
+          (monster) => monster === availableAttackers[0]
+        );
+        // Decide target - prefer direct attack if possible
+        if (playerMonsters.length === 0) {
+          // Direct attack
+          const damage = opponentMonsters[attackerIndex].atk || 1000;
+          setLifePoints((prev) => Math.max(0, prev - damage));
+          setBattleLog([
+            ...battleLog,
+            `Opponent's ${opponentMonsters[attackerIndex].name} directly attacks for ${damage} damage!`,
+          ]);
+        } else {
+          // Attack player's monster - simple AI: attack first available target
+          const targetIndex = 0;
+          resolveAIBattle(attackerIndex, targetIndex);
+        }
+        // Mark as attacked
+        const newStates = [...opponentMonsterStates];
+        newStates[attackerIndex] = {
+          ...newStates[attackerIndex],
+          hasAttacked: true,
+        };
+        setOpponentMonsterStates(newStates);
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+  };
+
+  // AI battle resolution
+  const resolveAIBattle = (attackerIndex, defenderIndex) => {
+    const attacker = opponentMonsters[attackerIndex];
+    const defender = playerMonsters[defenderIndex];
+    const defenderState = playerMonsterStates[defenderIndex];
+    const attackerATK = attacker.atk || 0;
+    const defenderATK = defender.atk || 0;
+    const defenderDEF = defender.def || 0;
+    let newBattleLog = [...battleLog];
+    let newOpponentMonsters = [...opponentMonsters];
+    let newPlayerMonsters = [...playerMonsters];
+    let newOpponentMonsterStates = [...opponentMonsterStates];
+    let newPlayerMonsterStates = [...playerMonsterStates];
+    if (defenderState.position === "attack") {
+      // Attack vs Attack
+      if (attackerATK > defenderATK) {
+        newPlayerMonsters = newPlayerMonsters.filter(
+          (_, i) => i !== defenderIndex
+        );
+        newPlayerMonsterStates = newPlayerMonsterStates.filter(
+          (_, i) => i !== defenderIndex
+        );
+        const damage = attackerATK - defenderATK;
+        setLifePoints((prev) => Math.max(0, prev - damage));
+        newBattleLog.push(
+          `Opponent's ${attacker.name} destroys your ${defender.name} and deals ${damage} damage!`
+        );
+      } else if (defenderATK > attackerATK) {
+        newOpponentMonsters = newOpponentMonsters.filter(
+          (_, i) => i !== attackerIndex
+        );
+        newOpponentMonsterStates = newOpponentMonsterStates.filter(
+          (_, i) => i !== attackerIndex
+        );
+        const damage = defenderATK - attackerATK;
+        setOpponentLifePoints((prev) => Math.max(0, prev - damage));
+        newBattleLog.push(
+          `Your ${defender.name} destroys opponent's ${attacker.name} and they take ${damage} damage!`
+        );
+      } else {
+        newPlayerMonsters = newPlayerMonsters.filter(
+          (_, i) => i !== defenderIndex
+        );
+        newOpponentMonsters = newOpponentMonsters.filter(
+          (_, i) => i !== attackerIndex
+        );
+        newPlayerMonsterStates = newPlayerMonsterStates.filter(
+          (_, i) => i !== defenderIndex
+        );
+        newOpponentMonsterStates = newOpponentMonsterStates.filter(
+          (_, i) => i !== attackerIndex
+        );
+        newBattleLog.push(
+          `${attacker.name} and ${defender.name} destroy each other!`
+        );
+      }
+    } else {
+      // Attack vs Defense
+      if (attackerATK > defenderDEF) {
+        newPlayerMonsters = newPlayerMonsters.filter(
+          (_, i) => i !== defenderIndex
+        );
+        newPlayerMonsterStates = newPlayerMonsterStates.filter(
+          (_, i) => i !== defenderIndex
+        );
+        newBattleLog.push(
+          `Opponent's ${attacker.name} destroys your ${defender.name} in defense position!`
+        );
+      } else if (attackerATK < defenderDEF) {
+        const damage = defenderDEF - attackerATK;
+        setOpponentLifePoints((prev) => Math.max(0, prev - damage));
+        newBattleLog.push(
+          `Opponent's ${attacker.name} fails to destroy your ${defender.name}! They take ${damage} damage!`
+        );
+      } else {
+        newBattleLog.push(
+          `Opponent's ${attacker.name} battles your ${defender.name} with no result!`
+        );
+      }
+    }
+    setOpponentMonsters(newOpponentMonsters);
+    setPlayerMonsters(newPlayerMonsters);
+    setOpponentMonsterStates(newOpponentMonsterStates);
+    setPlayerMonsterStates(newPlayerMonsterStates);
+    setBattleLog(newBattleLog);
+  };
+  // Change monster position (attack/defense)
+  const changeMonsterPosition = (monsterIndex) => {
+    if (phase !== "Main Phase" || turnPlayer !== "player") {
+      alert("You can only change positions during your Main Phase.");
+      return;
+    }
+
+    const newStates = [...playerMonsterStates];
+    if (newStates[monsterIndex].hasChangedPosition) {
+      alert("This monster has already changed position this turn.");
+      return;
+    }
+    newStates[monsterIndex] = {
+      ...newStates[monsterIndex],
+      position:
+        newStates[monsterIndex].position === "attack" ? "defense" : "attack",
+      hasChangedPosition: true,
+    };
+    setPlayerMonsterStates(newStates);
+    setBattleLog([
+      ...battleLog,
+      `Changed ${playerMonsters[monsterIndex].name} to ${newStates[monsterIndex].position} position`,
+    ]);
+  };
   // Battle phase functions
+  // Monster state tracking
+  const [playerMonsterStates, setPlayerMonsterStates] = useState([]);
+  const [opponentMonsterStates, setOpponentMonsterStates] = useState([]);
+  const [hasAttacked, setHasAttacked] = useState([]);
   const handleSelectAttacker = (monsterIndex) => {
     if (phase !== "Battle Phase" || turnPlayer !== "player") return;
     setSelectedAttacker(monsterIndex);
@@ -143,40 +312,102 @@ const Game = () => {
   const resolveBattle = (attackerIndex, defenderIndex) => {
     const attacker = playerMonsters[attackerIndex];
     const defender = opponentMonsters[defenderIndex];
-    // Simple battle resolution (you can enhance this with proper Yu-Gi-Oh! rules)
-    const attackerATK = attacker.atk || 1000;
-    const defenderATK = defender.atk || 1000;
-    if (attackerATK > defenderATK) {
-      // Attacker wins
-      setOpponentMonsters(
-        opponentMonsters.filter((_, i) => i !== defenderIndex)
-      );
-      const damage = attackerATK - defenderATK;
-      setOpponentLifePoints((prev) => Math.max(0, prev - damage));
-      setBattleLog([
-        ...battleLog,
-        `${attacker.name} (${attackerATK}) destroys ${defender.name} (${defenderATK}) and deals ${damage} damage!`,
-      ]);
-    } else if (defenderATK > attackerATK) {
-      // Defender wins
-      setPlayerMonsters(playerMonsters.filter((_, i) => i !== attackerIndex));
-      const damage = defenderATK - attackerATK;
-      setLifePoints((prev) => Math.max(0, prev - damage));
-      setBattleLog([
-        ...battleLog,
-        `${defender.name} (${defenderATK}) destroys ${attacker.name} (${attackerATK}) and you take ${damage} damage!`,
-      ]);
+    const defenderState = opponentMonsterStates[defenderIndex];
+    const attackerATK = attacker.atk || 0;
+    const defenderATK = defender.atk || 0;
+    const defenderDEF = defender.def || 0;
+
+    let newBattleLog = [...battleLog];
+    let newOpponentMonsters = [...opponentMonsters];
+    let newPlayerMonsters = [...playerMonsters];
+    let newOpponentMonsterStates = [...opponentMonsterStates];
+    let newPlayerMonsterStates = [...playerMonsterStates];
+    let damage = 0;
+
+    if (defenderState.position === "attack") {
+      // Attack vs Attack
+      if (attackerATK > defenderATK) {
+        // Attacker wins
+        newOpponentMonsters = newOpponentMonsters.filter(
+          (_, i) => i !== defenderIndex
+        );
+        newOpponentMonsterStates = newOpponentMonsterStates.filter(
+          (_, i) => i !== defenderIndex
+        );
+        damage = attackerATK - defenderATK;
+        setOpponentLifePoints((prev) => Math.max(0, prev - damage));
+        newBattleLog.push(
+          `${attacker.name} destroys ${defender.name} and deals ${damage} damage!`
+        );
+      } else if (defenderATK > attackerATK) {
+        // Defender wins
+        newPlayerMonsters = newPlayerMonsters.filter(
+          (_, i) => i !== attackerIndex
+        );
+        newPlayerMonsterStates = newPlayerMonsterStates.filter(
+          (_, i) => i !== attackerIndex
+        );
+        damage = defenderATK - attackerATK;
+        setLifePoints((prev) => Math.max(0, prev - damage));
+        newBattleLog.push(
+          `${defender.name} destroys ${attacker.name} and you take ${damage} damage!`
+        );
+      } else {
+        // Both destroyed
+        newPlayerMonsters = newPlayerMonsters.filter(
+          (_, i) => i !== attackerIndex
+        );
+        newOpponentMonsters = newOpponentMonsters.filter(
+          (_, i) => i !== defenderIndex
+        );
+        newPlayerMonsterStates = newPlayerMonsterStates.filter(
+          (_, i) => i !== attackerIndex
+        );
+        newOpponentMonsterStates = newOpponentMonsterStates.filter(
+          (_, i) => i !== defenderIndex
+        );
+        newBattleLog.push(
+          `${attacker.name} and ${defender.name} destroy each other!`
+        );
+      }
     } else {
-      // Both destroyed in a tie
-      setPlayerMonsters(playerMonsters.filter((_, i) => i !== attackerIndex));
-      setOpponentMonsters(
-        opponentMonsters.filter((_, i) => i !== defenderIndex)
-      );
-      setBattleLog([
-        ...battleLog,
-        `${attacker.name} and ${defender.name} destroy each other in battle!`,
-      ]);
+      // Attack vs Defense
+      if (attackerATK > defenderDEF) {
+        // Defender destroyed, no damage
+        newOpponentMonsters = newOpponentMonsters.filter(
+          (_, i) => i !== defenderIndex
+        );
+        newOpponentMonsterStates = newOpponentMonsterStates.filter(
+          (_, i) => i !== defenderIndex
+        );
+        newBattleLog.push(
+          `${attacker.name} destroys ${defender.name} in defense position!`
+        );
+      } else if (attackerATK < defenderDEF) {
+        // Attacker takes damage
+        damage = defenderDEF - attackerATK;
+        setLifePoints((prev) => Math.max(0, prev - damage));
+        newBattleLog.push(
+          `${attacker.name} fails to destroy ${defender.name}! You take ${damage} damage!`
+        );
+      } else {
+        // No effect
+        newBattleLog.push(
+          `${attacker.name} battles ${defender.name} with no result!`
+        );
+      }
     }
+
+    // Update states
+    setOpponentMonsters(newOpponentMonsters);
+    setPlayerMonsters(newPlayerMonsters);
+    setOpponentMonsterStates(newOpponentMonsterStates);
+    setPlayerMonsterStates(newPlayerMonsterStates);
+    setBattleLog(newBattleLog);
+    // Mark attacker as having attacked
+    const newHasAttacked = [...hasAttacked];
+    newHasAttacked[attackerIndex] = true;
+    setHasAttacked(newHasAttacked);
   };
 
   const resetBattlePhase = () => {
@@ -237,14 +468,15 @@ const Game = () => {
 
   function nextPhase() {
     if (phase === "Draw Phase") {
+      resetAttackStatus(); // Reset attack status at start of turn
       startDrawPhase();
     } else if (phase === "Main Phase") {
       setPhase("Battle Phase");
-      resetBattlePhase(); // Reset battle state
+      resetBattlePhase();
     } else if (phase === "Battle Phase") {
       setPhase("End Phase");
-      resetBattlePhase(); // Reset battle state
-      setBattleLog([]); // Clear battle log
+      resetBattlePhase();
+      setBattleLog([]);
     } else if (phase === "End Phase") {
       handleEndPhase();
       setTurnPlayer(turnPlayer === "player" ? "opponent" : "player");
@@ -331,12 +563,7 @@ const Game = () => {
 
       // Battle Phase
       if (phase === "Battle Phase") {
-        // Simple battle logic - attack directly if possible
-        if (opponentMonsters.length > 0) {
-          const damage = 1000; // Example damage value
-          setLifePoints((prev) => Math.max(0, prev - damage));
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-        }
+        await executeOpponentBattle();
         await new Promise((resolve) => setTimeout(resolve, 1000));
         setPhase("End Phase");
         return;
@@ -375,7 +602,7 @@ const Game = () => {
     if (!selectedDeckName) return;
     const found = savedDecks.find((d) => d.name === selectedDeckName);
     if (found) {
-      // Convert deck cards to game format (add image fallback and ATK)
+      // Convert deck cards to game format (add image fallback and ATK/DEF)
       const deckCards = found.cards.map((card, idx) => ({
         ...card,
         id: card.id ? String(card.id) + "-" + idx : "card-" + idx,
@@ -383,9 +610,15 @@ const Game = () => {
           card.card_images?.[0]?.image_url_small ||
           card.card_images?.[0]?.image_url ||
           "/images/background.png",
-        atk: card.atk || 1000, // Default to 1000 if no ATK value
+        atk: card.atk || 0,
+        def: card.def || 0,
       }));
       const shuffled = shuffleArray(deckCards);
+      // Reset monster states
+      setPlayerMonsterStates([]);
+      setOpponentMonsterStates([]);
+      setHasAttacked([]);
+      // ... rest of your initialization code ...
       setPlayerDeck(shuffled.slice(5)); // remaining cards after opening hand
       setPlayerHand(shuffled.slice(0, 5));
       setPlayerMonsters([]);
@@ -460,6 +693,14 @@ const Game = () => {
       const card = playerHand[source.index];
       setPlayerHand(playerHand.filter((_, i) => i !== source.index));
       setPlayerMonsters([...playerMonsters, card]);
+      setPlayerMonsterStates([
+        ...playerMonsterStates,
+        {
+          position: "attack", // Default to attack position
+          hasAttacked: false,
+          hasChangedPosition: false,
+        },
+      ]);
       setNormalSummonUsed(true);
     }
     // Hand to Spell/Trap Zone
@@ -807,52 +1048,89 @@ const Game = () => {
                       {...provided.droppableProps}
                       className="bg-gray-700 rounded-lg p-4 min-h-32 flex gap-4 border border-gray-600 mb-6"
                     >
-                      {playerMonsters.map((card, index) => (
-                        <Draggable
-                          key={`${card.id}-${index}`}
-                          draggableId={`${card.id}-${index}`}
-                          index={index}
-                        >
-                          {(provided) => (
-                            <div
-                              ref={provided.innerRef}
-                              {...provided.draggableProps}
-                              {...provided.dragHandleProps}
-                              className={`bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border ${
-                                selectedAttacker === index
-                                  ? "border-yellow-400 ring-2 ring-yellow-400"
-                                  : "border-gray-600"
-                              } ${
-                                phase === "Battle Phase" &&
-                                turnPlayer === "player"
-                                  ? "cursor-pointer hover:border-blue-400"
-                                  : ""
-                              }`}
-                              onClick={() => {
-                                if (
+                      {playerMonsters.map((card, index) => {
+                        const monsterState = playerMonsterStates[index] || {
+                          position: "attack",
+                        };
+                        return (
+                          <Draggable
+                            key={`${card.id}-${index}`}
+                            draggableId={`${card.id}-${index}`}
+                            index={index}
+                          >
+                            {(provided) => (
+                              <div
+                                ref={provided.innerRef}
+                                {...provided.draggableProps}
+                                {...provided.dragHandleProps}
+                                className={`bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border ${
+                                  selectedAttacker === index
+                                    ? "border-yellow-400 ring-2 ring-yellow-400"
+                                    : "border-gray-600"
+                                } ${
                                   phase === "Battle Phase" &&
                                   turnPlayer === "player" &&
-                                  battlePhaseState === "selecting"
-                                ) {
-                                  handleSelectAttacker(index);
-                                }
-                              }}
-                              style={{ position: "relative" }}
-                            >
-                              <img
-                                src={card.image}
-                                alt={card.name}
-                                className="w-full h-full object-cover"
-                              />
-                              {card.atk && (
-                                <div className="absolute bottom-0 left-0 right-0 bg-black bg-opacity-70 text-xs text-white text-center">
-                                  ATK: {card.atk}
+                                  !hasAttacked[index]
+                                    ? "cursor-pointer hover:border-blue-400"
+                                    : ""
+                                } relative`}
+                                onClick={() => {
+                                  if (
+                                    phase === "Battle Phase" &&
+                                    turnPlayer === "player" &&
+                                    battlePhaseState === "selecting" &&
+                                    !hasAttacked[index]
+                                  ) {
+                                    handleSelectAttacker(index);
+                                  }
+                                }}
+                              >
+                                <img
+                                  src={card.image}
+                                  alt={card.name}
+                                  className="w-full h-full object-cover"
+                                />
+                                {/* Position indicator */}
+                                <div
+                                  className={`absolute top-1 left-1 px-1 text-xs font-bold rounded ${
+                                    monsterState.position === "attack"
+                                      ? "bg-red-600 text-white"
+                                      : "bg-blue-600 text-white"
+                                  }`}
+                                >
+                                  {monsterState.position === "attack"
+                                    ? "ATK"
+                                    : "DEF"}
                                 </div>
-                              )}
-                            </div>
-                          )}
-                        </Draggable>
-                      ))}
+                                {/* Stats display */}
+                                <div className="absolute bottom-0 left-0 right-0 bg-black bg-opacity-70 text-xs text-white p-1">
+                                  <div>ATK: {card.atk || 0}</div>
+                                  <div>DEF: {card.def || 0}</div>
+                                </div>
+                                {/* Flip position button */}
+                                {phase === "Main Phase" &&
+                                  turnPlayer === "player" && (
+                                    <button
+                                      className="absolute top-6 left-1 bg-green-600 text-white text-xs px-1 rounded hover:bg-green-700"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        changeMonsterPosition(index);
+                                      }}
+                                    >
+                                      Flip
+                                    </button>
+                                  )}
+                                {/* Attack status */}
+                                {hasAttacked[index] && (
+                                  <div className="absolute top-1 right-1 bg-gray-800 text-xs text-white px-1 rounded">
+                                    Attacked
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </Draggable>
+                        );
+                      })}
                       {playerMonsters.length === 0 && (
                         <div className="w-full flex items-center justify-center">
                           <p className="text-gray-400">
