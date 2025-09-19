@@ -135,17 +135,11 @@ const Game = () => {
       const [drawn, ...rest] = playerDeck;
       setPlayerHand([...playerHand, drawn]);
       setPlayerDeck(rest);
+      setPhase("Main Phase");
+      setNormalSummonUsed(false); // Reset summon flag at start of turn
     } else {
-      if (opponentDeck.length === 0) {
-        alert("Opponent loses! No cards left to draw.");
-        return;
-      }
-      const [drawn, ...rest] = opponentDeck;
-      setOpponentHand([...opponentHand, drawn]);
-      setOpponentDeck(rest);
+      executeOpponentTurn();
     }
-    setPhase("Main Phase");
-    setNormalSummonUsed(false); // Reset summon flag at start of turn
   }
 
   function handleEndPhase() {
@@ -169,8 +163,119 @@ const Game = () => {
       setPhase("Draw Phase");
     }
   }
+
+  // Add this state to track if opponent is currently taking their turn
+  const [isOpponentThinking, setIsOpponentThinking] = useState(false);
+
+  // Modified opponent AI logic
+  const executeOpponentTurn = async () => {
+    // Prevent multiple simultaneous executions
+    if (isOpponentThinking) return;
+    setIsOpponentThinking(true);
+    try {
+      // Draw Phase
+      if (phase === "Draw Phase") {
+        if (opponentDeck.length === 0) {
+          alert("Opponent loses! No cards left to draw.");
+          return;
+        }
+        const [drawn, ...rest] = opponentDeck;
+        setOpponentHand([...opponentHand, drawn]);
+        setOpponentDeck(rest);
+        setNormalSummonUsed(false);
+        // Add a visible delay before moving to Main Phase
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        setPhase("Main Phase");
+        return;
+      }
+
+      // Main Phase
+      if (phase === "Main Phase") {
+        // Opponent AI logic for Main Phase
+        if (
+          !normalSummonUsed &&
+          opponentHand.length > 0 &&
+          opponentMonsters.length < 5
+        ) {
+          // Find all monster cards in hand
+          const monsterCards = opponentHand.filter(
+            (card) => card.type && card.type.includes("Monster")
+          );
+          if (monsterCards.length > 0) {
+            // Select a random monster to summon
+            const randomIndex = Math.floor(Math.random() * monsterCards.length);
+            const monsterToSummon = monsterCards[randomIndex];
+            setOpponentHand(
+              opponentHand.filter((card) => card.id !== monsterToSummon.id)
+            );
+            setOpponentMonsters([...opponentMonsters, monsterToSummon]);
+            setNormalSummonUsed(true);
+            await new Promise((resolve) => setTimeout(resolve, 1500));
+          }
+        }
+
+        // Also consider playing spell/trap cards (optional)
+        if (opponentHand.length > 0 && opponentSpells.length < 5) {
+          const spellCards = opponentHand.filter(
+            (card) =>
+              card.type &&
+              (card.type.includes("Spell") || card.type.includes("Trap"))
+          );
+          if (spellCards.length > 0) {
+            // 50% chance to play a spell/trap card
+            if (Math.random() > 0.5) {
+              const randomIndex = Math.floor(Math.random() * spellCards.length);
+              const spellToPlay = spellCards[randomIndex];
+              setOpponentHand(
+                opponentHand.filter((card) => card.id !== spellToPlay.id)
+              );
+              setOpponentSpells([...opponentSpells, spellToPlay]);
+              await new Promise((resolve) => setTimeout(resolve, 1000));
+            }
+          }
+        }
+
+        // Move to Battle Phase after Main Phase actions
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        setPhase("Battle Phase");
+        return;
+      }
+
+      // Battle Phase
+      if (phase === "Battle Phase") {
+        // Simple battle logic - attack directly if possible
+        if (opponentMonsters.length > 0) {
+          const damage = 1000; // Example damage value
+          setLifePoints((prev) => Math.max(0, prev - damage));
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        setPhase("End Phase");
+        return;
+      }
+
+      // End Phase
+      if (phase === "End Phase") {
+        if (opponentHand.length > 6) {
+          setOpponentHand(opponentHand.slice(0, 6));
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        setTurnPlayer("player");
+        setPhase("Draw Phase");
+        return;
+      }
+    } finally {
+      setIsOpponentThinking(false);
+    }
+  };
   const [showDeckSelect, setShowDeckSelect] = useState(true); // Show deck selection
   const tcgImages = useTCGHandImages(playerHand);
+  // Automatically execute opponent turn when it's their turn
+  useEffect(() => {
+    if (turnPlayer === "opponent" && !showDeckSelect && !isOpponentThinking) {
+      executeOpponentTurn();
+    }
+  }, [turnPlayer, phase, showDeckSelect, isOpponentThinking]);
   // Load saved decks from localStorage on mount
   useEffect(() => {
     const decks = JSON.parse(localStorage.getItem("savedDecks")) || [];
@@ -394,13 +499,25 @@ const Game = () => {
           <div className="bg-gray-800 rounded-lg p-6 mb-8">
             {/* Turn/Phase UI inside main board */}
             <div className="flex justify-between mb-6 items-center">
-              <div>
+              <div style={{ width: "181.31px" }} className="flex-shrink-0">
                 <p className="text-gray-300 font-semibold">
-                  Turn: {turnPlayer === "player" ? "You" : "Opponent"}
+                  Turn:{" "}
+                  <span
+                    className={
+                      turnPlayer === "player" ? "text-blue-400" : "text-red-400"
+                    }
+                  >
+                    {turnPlayer === "player" ? "Your Turn" : "Opponent's Turn"}
+                  </span>
                 </p>
                 <p className="text-gray-300 font-semibold">
                   Phase: <span className="text-yellow-400">{phase}</span>
                 </p>
+                {turnPlayer === "opponent" && (
+                  <p className="text-sm text-gray-400 animate-pulse">
+                    Opponent is making moves...
+                  </p>
+                )}
               </div>
               <div className="flex space-x-6">
                 <div className="text-center">
@@ -448,16 +565,20 @@ const Game = () => {
                   </div>
                 </div>
               </div>
-              <div>
-                <button
-                  onClick={nextPhase}
-                  className="w-32 px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:ring-offset-2 focus:ring-offset-gray-800 mb-2"
-                  style={{ minWidth: "8rem" }}
-                >
-                  {turnPlayer === "player" && phase === "Draw Phase"
-                    ? "Draw"
-                    : "Next Phase"}
-                </button>
+              {/* Option 2: Replace button with message during opponent's turn */}
+              <div style={{ width: "181.31px" }} className="flex-shrink-0">
+                {turnPlayer === "player" ? (
+                  <button
+                    onClick={nextPhase}
+                    className="w-full px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:ring-offset-2 focus:ring-offset-gray-800 mb-2"
+                  >
+                    {phase === "Draw Phase" ? "Draw" : "Next Phase"}
+                  </button>
+                ) : (
+                  <p className="text-sm text-gray-400 animate-pulse py-2 text-center">
+                    Opponent's turn...
+                  </p>
+                )}
               </div>
             </div>
             {/* Opponent's Field */}
@@ -489,10 +610,7 @@ const Game = () => {
                               }
                             >
                               <img
-                                src={
-                                  cardImageCache[card.id.split("-")[0]] ||
-                                  "/images/background.png"
-                                }
+                                src={card.image || "/images/background.png"}
                                 alt={card.name}
                                 className="w-full h-3/5 object-cover"
                               />
@@ -508,13 +626,39 @@ const Game = () => {
                           )}
                         </Draggable>
                       ))}
-                      {opponentMonsters.length === 0 && (
-                        <div className="w-full flex items-center justify-center">
-                          <p className="text-gray-400">
-                            Opponent’s field is empty
-                          </p>
-                        </div>
-                      )}
+                      {/* Add opponent's spell/trap cards to the same field */}
+                      {opponentSpells.map((card, index) => (
+                        <Draggable
+                          key={`${card.id}-${index + opponentMonsters.length}`}
+                          draggableId={`${card.id}-${
+                            index + opponentMonsters.length
+                          }`}
+                          index={index + opponentMonsters.length}
+                        >
+                          {(provided) => (
+                            <div
+                              ref={provided.innerRef}
+                              {...provided.draggableProps}
+                              {...provided.dragHandleProps}
+                              className="bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border border-gray-600"
+                            >
+                              <img
+                                src={card.image || "/images/background.png"}
+                                alt={card.name}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                          )}
+                        </Draggable>
+                      ))}
+                      {opponentMonsters.length === 0 &&
+                        opponentSpells.length === 0 && (
+                          <div className="w-full flex items-center justify-center">
+                            <p className="text-gray-400">
+                              Opponent’s field is empty
+                            </p>
+                          </div>
+                        )}
                       {provided.placeholder}
                     </div>
                   )}
