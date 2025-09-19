@@ -104,6 +104,91 @@ function shuffleArray(array) {
   return arr;
 }
 const Game = () => {
+  // Battle phase functions
+  const handleSelectAttacker = (monsterIndex) => {
+    if (phase !== "Battle Phase" || turnPlayer !== "player") return;
+    setSelectedAttacker(monsterIndex);
+    setBattlePhaseState("attacking");
+    setBattleLog([
+      ...battleLog,
+      `Selected ${playerMonsters[monsterIndex].name} as attacker`,
+    ]);
+  };
+
+  const handleSelectTarget = (targetIndex, isDirectAttack = false) => {
+    if (
+      phase !== "Battle Phase" ||
+      turnPlayer !== "player" ||
+      selectedAttacker === null
+    )
+      return;
+    if (isDirectAttack && opponentMonsters.length === 0) {
+      // Direct attack
+      const attacker = playerMonsters[selectedAttacker];
+      const damage = attacker.atk || 1000; // Use actual ATK or default to 1000
+      setOpponentLifePoints((prev) => Math.max(0, prev - damage));
+      setBattleLog([
+        ...battleLog,
+        `${attacker.name} directly attacks for ${damage} damage!`,
+      ]);
+    } else if (!isDirectAttack) {
+      // Attack opponent's monster
+      setSelectedTarget(targetIndex);
+      resolveBattle(selectedAttacker, targetIndex);
+    }
+    setSelectedAttacker(null);
+    setBattlePhaseState("selecting");
+  };
+
+  const resolveBattle = (attackerIndex, defenderIndex) => {
+    const attacker = playerMonsters[attackerIndex];
+    const defender = opponentMonsters[defenderIndex];
+    // Simple battle resolution (you can enhance this with proper Yu-Gi-Oh! rules)
+    const attackerATK = attacker.atk || 1000;
+    const defenderATK = defender.atk || 1000;
+    if (attackerATK > defenderATK) {
+      // Attacker wins
+      setOpponentMonsters(
+        opponentMonsters.filter((_, i) => i !== defenderIndex)
+      );
+      const damage = attackerATK - defenderATK;
+      setOpponentLifePoints((prev) => Math.max(0, prev - damage));
+      setBattleLog([
+        ...battleLog,
+        `${attacker.name} (${attackerATK}) destroys ${defender.name} (${defenderATK}) and deals ${damage} damage!`,
+      ]);
+    } else if (defenderATK > attackerATK) {
+      // Defender wins
+      setPlayerMonsters(playerMonsters.filter((_, i) => i !== attackerIndex));
+      const damage = defenderATK - attackerATK;
+      setLifePoints((prev) => Math.max(0, prev - damage));
+      setBattleLog([
+        ...battleLog,
+        `${defender.name} (${defenderATK}) destroys ${attacker.name} (${attackerATK}) and you take ${damage} damage!`,
+      ]);
+    } else {
+      // Both destroyed in a tie
+      setPlayerMonsters(playerMonsters.filter((_, i) => i !== attackerIndex));
+      setOpponentMonsters(
+        opponentMonsters.filter((_, i) => i !== defenderIndex)
+      );
+      setBattleLog([
+        ...battleLog,
+        `${attacker.name} and ${defender.name} destroy each other in battle!`,
+      ]);
+    }
+  };
+
+  const resetBattlePhase = () => {
+    setSelectedAttacker(null);
+    setSelectedTarget(null);
+    setBattlePhaseState("selecting");
+  };
+  // Battle phase state
+  const [battlePhaseState, setBattlePhaseState] = useState("selecting"); // "selecting", "attacking", "complete"
+  const [selectedAttacker, setSelectedAttacker] = useState(null);
+  const [selectedTarget, setSelectedTarget] = useState(null);
+  const [battleLog, setBattleLog] = useState([]);
   const [savedDecks, setSavedDecks] = useState([]);
   const [selectedDeckName, setSelectedDeckName] = useState("");
   const [playerDeck, setPlayerDeck] = useState([]); // The draw pile
@@ -155,8 +240,11 @@ const Game = () => {
       startDrawPhase();
     } else if (phase === "Main Phase") {
       setPhase("Battle Phase");
+      resetBattlePhase(); // Reset battle state
     } else if (phase === "Battle Phase") {
       setPhase("End Phase");
+      resetBattlePhase(); // Reset battle state
+      setBattleLog([]); // Clear battle log
     } else if (phase === "End Phase") {
       handleEndPhase();
       setTurnPlayer(turnPlayer === "player" ? "opponent" : "player");
@@ -287,7 +375,7 @@ const Game = () => {
     if (!selectedDeckName) return;
     const found = savedDecks.find((d) => d.name === selectedDeckName);
     if (found) {
-      // Convert deck cards to game format (add image fallback)
+      // Convert deck cards to game format (add image fallback and ATK)
       const deckCards = found.cards.map((card, idx) => ({
         ...card,
         id: card.id ? String(card.id) + "-" + idx : "card-" + idx,
@@ -295,6 +383,7 @@ const Game = () => {
           card.card_images?.[0]?.image_url_small ||
           card.card_images?.[0]?.image_url ||
           "/images/background.png",
+        atk: card.atk || 1000, // Default to 1000 if no ATK value
       }));
       const shuffled = shuffleArray(deckCards);
       setPlayerDeck(shuffled.slice(5)); // remaining cards after opening hand
@@ -605,23 +694,31 @@ const Game = () => {
                               ref={provided.innerRef}
                               {...provided.draggableProps}
                               {...provided.dragHandleProps}
-                              className={
-                                "bg-gray-800 rounded-md w-24 h-36 flex-shrink-0 overflow-hidden border border-gray-600 hover:border-yellow-400 transition-transform hover:-translate-y-2 hover:scale-105 hover:z-10"
-                              }
+                              className={`bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border ${
+                                battlePhaseState === "attacking"
+                                  ? "cursor-pointer hover:border-red-400"
+                                  : "border-gray-600"
+                              }`}
+                              onClick={() => {
+                                if (
+                                  battlePhaseState === "attacking" &&
+                                  selectedAttacker !== null
+                                ) {
+                                  handleSelectTarget(index);
+                                }
+                              }}
+                              style={{ position: "relative" }}
                             >
                               <img
                                 src={card.image || "/images/background.png"}
                                 alt={card.name}
-                                className="w-full h-3/5 object-cover"
+                                className="w-full h-full object-cover"
                               />
-                              <div className="p-1">
-                                <p className="text-xs text-white truncate">
-                                  {card.name}
-                                </p>
-                                <p className="text-xs text-gray-400">
-                                  {card.type}
-                                </p>
-                              </div>
+                              {card.atk && (
+                                <div className="absolute bottom-0 left-0 right-0 bg-black bg-opacity-70 text-xs text-white text-center">
+                                  ATK: {card.atk}
+                                </div>
+                              )}
                             </div>
                           )}
                         </Draggable>
@@ -651,6 +748,22 @@ const Game = () => {
                           )}
                         </Draggable>
                       ))}
+                      {/* Direct Attack Option */}
+                      {opponentMonsters.length === 0 &&
+                        battlePhaseState === "attacking" && (
+                          <div
+                            className="bg-red-800 rounded-md w-24 h-36 flex-shrink-0 overflow-hidden border border-red-500 cursor-pointer flex items-center justify-center"
+                            onClick={() => handleSelectTarget(null, true)}
+                          >
+                            <div className="text-white text-center p-2">
+                              <div className="font-bold">Direct</div>
+                              <div className="font-bold">Attack</div>
+                              <div className="text-xs mt-2">
+                                Click to attack directly
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       {opponentMonsters.length === 0 &&
                         opponentSpells.length === 0 && (
                           <div className="w-full flex items-center justify-center">
@@ -664,6 +777,21 @@ const Game = () => {
                   )}
                 </Droppable>
               </DragDropContext>
+              {/* Battle Log Display */}
+              {phase === "Battle Phase" && battleLog.length > 0 && (
+                <div className="mb-4 p-3 bg-gray-900 rounded-lg">
+                  <h3 className="text-md font-medium text-yellow-400 mb-2">
+                    Battle Log
+                  </h3>
+                  <div className="max-h-32 overflow-y-auto">
+                    {battleLog.map((log, index) => (
+                      <p key={index} className="text-sm text-gray-300 mb-1">
+                        {log}
+                      </p>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
             {/* Player's Field and Hand (Hand below Field, both in one DragDropContext) */}
             <div className="mb-8">
@@ -690,13 +818,37 @@ const Game = () => {
                               ref={provided.innerRef}
                               {...provided.draggableProps}
                               {...provided.dragHandleProps}
-                              className="bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border border-gray-600"
+                              className={`bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border ${
+                                selectedAttacker === index
+                                  ? "border-yellow-400 ring-2 ring-yellow-400"
+                                  : "border-gray-600"
+                              } ${
+                                phase === "Battle Phase" &&
+                                turnPlayer === "player"
+                                  ? "cursor-pointer hover:border-blue-400"
+                                  : ""
+                              }`}
+                              onClick={() => {
+                                if (
+                                  phase === "Battle Phase" &&
+                                  turnPlayer === "player" &&
+                                  battlePhaseState === "selecting"
+                                ) {
+                                  handleSelectAttacker(index);
+                                }
+                              }}
+                              style={{ position: "relative" }}
                             >
                               <img
                                 src={card.image}
                                 alt={card.name}
                                 className="w-full h-full object-cover"
                               />
+                              {card.atk && (
+                                <div className="absolute bottom-0 left-0 right-0 bg-black bg-opacity-70 text-xs text-white text-center">
+                                  ATK: {card.atk}
+                                </div>
+                              )}
                             </div>
                           )}
                         </Draggable>
