@@ -104,6 +104,151 @@ function shuffleArray(array) {
   return arr;
 }
 const Game = () => {
+  // Continuous Spell/Trap state
+  const [continuousSpells, setContinuousSpells] = useState([]);
+  const [continuousTraps, setContinuousTraps] = useState([]);
+  // Trap trigger checker
+  const checkTrapTriggers = (triggerType, eventData = {}) => {
+    playerSpells.forEach((card, index) => {
+      if (card.cardType === "trap") {
+        const trapName = card.name.toLowerCase();
+        // Check if this trap should trigger based on the event
+        if (
+          triggerType === "attack" &&
+          (trapName.includes("mirror force") ||
+            trapName.includes("magic cylinder"))
+        ) {
+          activateTrapEffect(index, card, "attack");
+        } else if (
+          triggerType === "summon" &&
+          trapName.includes("solemn warning")
+        ) {
+          activateTrapEffect(index, card, "summon");
+        }
+      }
+    });
+  };
+  // Spell/Trap effect functions
+  const activateSpellEffect = (spellIndex, spellCard) => {
+    const spellName = spellCard.name.toLowerCase();
+    // Handle continuous and field spells
+    if (spellName.includes("continuous") || spellName.includes("field")) {
+      // Continuous/Field spells stay on the field
+      setContinuousSpells([...continuousSpells, spellCard]);
+      setBattleLog([...battleLog, `${spellCard.name} activated! (Continuous)`]);
+      // Remove from hand/zone
+      const newSpells = [...playerSpells];
+      newSpells.splice(spellIndex, 1);
+      setPlayerSpells(newSpells);
+      return;
+    }
+    // Basic spell effects - you can expand this with more cards
+    if (spellName.includes("pot of greed")) {
+      // Draw 2 cards
+      if (playerDeck.length >= 2) {
+        const newDeck = [...playerDeck];
+        const drawnCards = newDeck.splice(0, 2);
+        setPlayerDeck(newDeck);
+        setPlayerHand([...playerHand, ...drawnCards]);
+        setBattleLog([...battleLog, "Pot of Greed activated: Draw 2 cards!"]);
+      }
+    } else if (spellName.includes("dark hole")) {
+      // Destroy all monsters on the field
+      setPlayerMonsters([]);
+      setOpponentMonsters([]);
+      setPlayerMonsterStates([]);
+      setOpponentMonsterStates([]);
+      setBattleLog([
+        ...battleLog,
+        "Dark Hole activated: All monsters destroyed!",
+      ]);
+    } else if (spellName.includes("monster reborn")) {
+      // Revive a monster from graveyard
+      const monsterInGraveyard = graveyard.find(
+        (card) => card.cardType === "monster"
+      );
+      if (monsterInGraveyard && playerMonsters.length < 5) {
+        setPlayerMonsters([...playerMonsters, monsterInGraveyard]);
+        setPlayerMonsterStates([
+          ...playerMonsterStates,
+          {
+            position: "attack",
+            hasAttacked: false,
+            hasChangedPosition: false,
+          },
+        ]);
+        setGraveyard(
+          graveyard.filter((card) => card.id !== monsterInGraveyard.id)
+        );
+        setBattleLog([
+          ...battleLog,
+          `Monster Reborn activated: Revived ${monsterInGraveyard.name}!`,
+        ]);
+      }
+    } else if (spellName.includes("mystical space typhoon")) {
+      // Destroy one spell/trap card
+      if (opponentSpells.length > 0) {
+        const destroyedCard = opponentSpells[0];
+        setOpponentSpells(opponentSpells.slice(1));
+        setGraveyard([...graveyard, destroyedCard]);
+        setBattleLog([
+          ...battleLog,
+          `Mystical Space Typhoon destroyed opponent's ${destroyedCard.name}!`,
+        ]);
+      }
+    } else {
+      // Default effect for unknown spells
+      setBattleLog([...battleLog, `${spellCard.name} activated!`]);
+    }
+    // Move spell to graveyard after activation
+    const newSpells = [...playerSpells];
+    const activatedSpell = newSpells.splice(spellIndex, 1)[0];
+    setPlayerSpells(newSpells);
+    setGraveyard([...graveyard, activatedSpell]);
+  };
+
+  const activateTrapEffect = (trapIndex, trapCard, triggerType) => {
+    const trapName = trapCard.name.toLowerCase();
+    // Basic trap effects
+    if (trapName.includes("mirror force") && triggerType === "attack") {
+      // Destroy all attacking monsters
+      setOpponentMonsters([]);
+      setOpponentMonsterStates([]);
+      setBattleLog([
+        ...battleLog,
+        "Mirror Force activated: All opponent's monsters destroyed!",
+      ]);
+    } else if (
+      trapName.includes("magic cylinder") &&
+      triggerType === "attack"
+    ) {
+      // Reflect attack damage
+      const damage = 1000; // Example damage
+      setOpponentLifePoints((prev) => Math.max(0, prev - damage));
+      setBattleLog([
+        ...battleLog,
+        `Magic Cylinder activated: Reflected ${damage} damage!`,
+      ]);
+    } else if (
+      trapName.includes("solemn warning") &&
+      triggerType === "summon"
+    ) {
+      // Negate summon and pay 2000 LP
+      setLifePoints((prev) => Math.max(0, prev - 2000));
+      setBattleLog([
+        ...battleLog,
+        "Solemn Warning activated: Summon negated! Paid 2000 LP.",
+      ]);
+    } else {
+      // Default effect for unknown traps
+      setBattleLog([...battleLog, `${trapCard.name} activated!`]);
+    }
+    // Move trap to graveyard after activation
+    const newTraps = [...playerSpells];
+    const activatedTrap = newTraps.splice(trapIndex, 1)[0];
+    setPlayerSpells(newTraps);
+    setGraveyard([...graveyard, activatedTrap]);
+  };
   // Reset attack and position change status for all monsters
   const resetAttackStatus = () => {
     setHasAttacked([]);
@@ -274,6 +419,10 @@ const Game = () => {
   const [playerMonsterStates, setPlayerMonsterStates] = useState([]);
   const [opponentMonsterStates, setOpponentMonsterStates] = useState([]);
   const [hasAttacked, setHasAttacked] = useState([]);
+  // Spell/Trap and graveyard state
+  const [activeSpells, setActiveSpells] = useState([]);
+  const [activeTraps, setActiveTraps] = useState([]);
+  const [graveyard, setGraveyard] = useState([]);
   const handleSelectAttacker = (monsterIndex) => {
     if (phase !== "Battle Phase" || turnPlayer !== "player") return;
     setSelectedAttacker(monsterIndex);
@@ -310,6 +459,9 @@ const Game = () => {
   };
 
   const resolveBattle = (attackerIndex, defenderIndex) => {
+    // Check for trap triggers before resolving battle
+    checkTrapTriggers("attack");
+
     const attacker = playerMonsters[attackerIndex];
     const defender = opponentMonsters[defenderIndex];
     const defenderState = opponentMonsterStates[defenderIndex];
@@ -478,6 +630,9 @@ const Game = () => {
       resetBattlePhase();
       setBattleLog([]);
     } else if (phase === "End Phase") {
+      // Clean up temporary active spells/traps, but keep continuous cards
+      setActiveSpells([]);
+      setActiveTraps([]);
       handleEndPhase();
       setTurnPlayer(turnPlayer === "player" ? "opponent" : "player");
       setPhase("Draw Phase");
@@ -511,15 +666,15 @@ const Game = () => {
 
       // Main Phase
       if (phase === "Main Phase") {
-        // Opponent AI logic for Main Phase
+        // Opponent AI logic for Main Phase - monsters first
         if (
           !normalSummonUsed &&
           opponentHand.length > 0 &&
           opponentMonsters.length < 5
         ) {
-          // Find all monster cards in hand
+          // Find only monster cards in hand
           const monsterCards = opponentHand.filter(
-            (card) => card.type && card.type.includes("Monster")
+            (card) => card.cardType === "monster"
           );
           if (monsterCards.length > 0) {
             // Select a random monster to summon
@@ -529,27 +684,53 @@ const Game = () => {
               opponentHand.filter((card) => card.id !== monsterToSummon.id)
             );
             setOpponentMonsters([...opponentMonsters, monsterToSummon]);
+            setOpponentMonsterStates([
+              ...opponentMonsterStates,
+              {
+                position: Math.random() > 0.5 ? "attack" : "defense",
+                hasAttacked: false,
+                hasChangedPosition: false,
+              },
+            ]);
             setNormalSummonUsed(true);
             await new Promise((resolve) => setTimeout(resolve, 1500));
           }
         }
 
-        // Also consider playing spell/trap cards (optional)
-        if (opponentHand.length > 0 && opponentSpells.length < 5) {
-          const spellCards = opponentHand.filter(
-            (card) =>
-              card.type &&
-              (card.type.includes("Spell") || card.type.includes("Trap"))
+        // Opponent spell activation logic
+        if (opponentSpells.length > 0) {
+          const spellCards = opponentSpells.filter(
+            (card) => card.cardType === "spell"
           );
-          if (spellCards.length > 0) {
+          for (const spell of spellCards) {
+            // Simple AI: 70% chance to activate each spell
+            if (Math.random() < 0.7) {
+              const spellIndex = opponentSpells.findIndex(
+                (c) => c.id === spell.id
+              );
+              activateOpponentSpell(spellIndex, spell);
+              await new Promise((resolve) => setTimeout(resolve, 1000));
+            }
+          }
+        }
+
+        // Also consider playing spell/trap cards from hand
+        if (opponentHand.length > 0 && opponentSpells.length < 5) {
+          // Find only spell/trap cards in hand
+          const spellTrapCards = opponentHand.filter(
+            (card) => card.cardType === "spell" || card.cardType === "trap"
+          );
+          if (spellTrapCards.length > 0) {
             // 50% chance to play a spell/trap card
             if (Math.random() > 0.5) {
-              const randomIndex = Math.floor(Math.random() * spellCards.length);
-              const spellToPlay = spellCards[randomIndex];
-              setOpponentHand(
-                opponentHand.filter((card) => card.id !== spellToPlay.id)
+              const randomIndex = Math.floor(
+                Math.random() * spellTrapCards.length
               );
-              setOpponentSpells([...opponentSpells, spellToPlay]);
+              const cardToPlay = spellTrapCards[randomIndex];
+              setOpponentHand(
+                opponentHand.filter((card) => card.id !== cardToPlay.id)
+              );
+              setOpponentSpells([...opponentSpells, cardToPlay]);
               await new Promise((resolve) => setTimeout(resolve, 1000));
             }
           }
@@ -583,6 +764,40 @@ const Game = () => {
       setIsOpponentThinking(false);
     }
   };
+
+  // Add opponent spell activation function
+  const activateOpponentSpell = (spellIndex, spellCard) => {
+    const spellName = spellCard.name.toLowerCase();
+
+    if (spellName.includes("pot of greed")) {
+      if (opponentDeck.length >= 2) {
+        const newDeck = [...opponentDeck];
+        const drawnCards = newDeck.splice(0, 2);
+        setOpponentDeck(newDeck);
+        setOpponentHand([...opponentHand, ...drawnCards]);
+        setBattleLog([
+          ...battleLog,
+          "Opponent activated Pot of Greed: Drew 2 cards!",
+        ]);
+      }
+    } else if (spellName.includes("dark hole")) {
+      setPlayerMonsters([]);
+      setOpponentMonsters([]);
+      setPlayerMonsterStates([]);
+      setOpponentMonsterStates([]);
+      setBattleLog([
+        ...battleLog,
+        "Opponent activated Dark Hole: All monsters destroyed!",
+      ]);
+    }
+    // Add more spell effects as needed
+
+    // Move spell to graveyard
+    const newSpells = [...opponentSpells];
+    const activatedSpell = newSpells.splice(spellIndex, 1)[0];
+    setOpponentSpells(newSpells);
+    setGraveyard([...graveyard, activatedSpell]);
+  };
   const [showDeckSelect, setShowDeckSelect] = useState(true); // Show deck selection
   const tcgImages = useTCGHandImages(playerHand);
   // Automatically execute opponent turn when it's their turn
@@ -602,17 +817,29 @@ const Game = () => {
     if (!selectedDeckName) return;
     const found = savedDecks.find((d) => d.name === selectedDeckName);
     if (found) {
-      // Convert deck cards to game format (add image fallback and ATK/DEF)
-      const deckCards = found.cards.map((card, idx) => ({
-        ...card,
-        id: card.id ? String(card.id) + "-" + idx : "card-" + idx,
-        image:
-          card.card_images?.[0]?.image_url_small ||
-          card.card_images?.[0]?.image_url ||
-          "/images/background.png",
-        atk: card.atk || 0,
-        def: card.def || 0,
-      }));
+      // Convert deck cards to game format with proper type handling
+      const deckCards = found.cards.map((card, idx) => {
+        const isMonster = card.type && card.type.includes("Monster");
+        return {
+          ...card,
+          id: card.id ? String(card.id) + "-" + idx : "card-" + idx,
+          image:
+            card.card_images?.[0]?.image_url_small ||
+            card.card_images?.[0]?.image_url ||
+            "/images/background.png",
+          // Only add ATK/DEF for monsters
+          atk: isMonster ? card.atk || 0 : undefined,
+          def: isMonster ? card.def || 0 : undefined,
+          // Add a clear type indicator
+          cardType: isMonster
+            ? "monster"
+            : card.type && card.type.includes("Spell")
+            ? "spell"
+            : card.type && card.type.includes("Trap")
+            ? "trap"
+            : "other",
+        };
+      });
       const shuffled = shuffleArray(deckCards);
       // Reset monster states
       setPlayerMonsterStates([]);
@@ -673,48 +900,51 @@ const Game = () => {
         setOpponentSpells(newSpells);
       }
     }
-    // Hand to Monster Zone (Normal Summon)
+    // Hand to Field (monsters or spells)
     else if (
       source.droppableId === "player-hand" &&
-      destination.droppableId === "player-monsters"
+      destination.droppableId === "player-field"
     ) {
+      const card = playerHand[source.index];
       if (turnPlayer !== "player" || phase !== "Main Phase") {
-        alert("You can only summon during your Main Phase.");
+        alert("You can only play cards during your Main Phase.");
         return;
       }
-      if (normalSummonUsed) {
-        alert("You already Normal Summoned this turn.");
+      if (card.cardType === "monster") {
+        // Monster summoning logic
+        if (normalSummonUsed) {
+          alert("You already Normal Summoned this turn.");
+          return;
+        }
+        if (playerMonsters.length >= 5) {
+          alert("Monster Zone full (5 cards).");
+          return;
+        }
+        setPlayerHand(playerHand.filter((_, i) => i !== source.index));
+        setPlayerMonsters([...playerMonsters, card]);
+        setPlayerMonsterStates([
+          ...playerMonsterStates,
+          {
+            position: "attack",
+            hasAttacked: false,
+            hasChangedPosition: false,
+          },
+        ]);
+        setNormalSummonUsed(true);
+        setBattleLog([...battleLog, `Summoned ${card.name} to the field`]);
+      } else if (card.cardType === "spell" || card.cardType === "trap") {
+        // Spell/Trap placement logic
+        if (playerSpells.length >= 5) {
+          alert("Spell/Trap Zone full (5 cards).");
+          return;
+        }
+        setPlayerHand(playerHand.filter((_, i) => i !== source.index));
+        setPlayerSpells([...playerSpells, card]);
+        setBattleLog([...battleLog, `Set ${card.name} on the field`]);
+      } else {
+        alert("This card type cannot be played to the field.");
         return;
       }
-      if (playerMonsters.length >= 5) {
-        alert("Monster Zone full (5 cards).");
-        return;
-      }
-      const card = playerHand[source.index];
-      setPlayerHand(playerHand.filter((_, i) => i !== source.index));
-      setPlayerMonsters([...playerMonsters, card]);
-      setPlayerMonsterStates([
-        ...playerMonsterStates,
-        {
-          position: "attack", // Default to attack position
-          hasAttacked: false,
-          hasChangedPosition: false,
-        },
-      ]);
-      setNormalSummonUsed(true);
-    }
-    // Hand to Spell/Trap Zone
-    else if (
-      source.droppableId === "player-hand" &&
-      destination.droppableId === "player-spells"
-    ) {
-      if (playerSpells.length >= 5) {
-        alert("Spell/Trap Zone full (5 cards).");
-        return;
-      }
-      const card = playerHand[source.index];
-      setPlayerHand(playerHand.filter((_, i) => i !== source.index));
-      setPlayerSpells([...playerSpells, card]);
     }
     // Monster Zone to Hand (only in your own Main Phase)
     else if (
@@ -978,13 +1208,25 @@ const Game = () => {
                               ref={provided.innerRef}
                               {...provided.draggableProps}
                               {...provided.dragHandleProps}
-                              className="bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border border-gray-600"
+                              className="bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border border-gray-600 relative"
                             >
                               <img
                                 src={card.image || "/images/background.png"}
                                 alt={card.name}
                                 className="w-full h-full object-cover"
                               />
+                              {/* Spell/Trap type indicator */}
+                              <div
+                                className={`absolute top-1 left-1 px-1 text-xs font-bold rounded ${
+                                  card.cardType === "spell"
+                                    ? "bg-green-600 text-white"
+                                    : card.cardType === "trap"
+                                    ? "bg-purple-600 text-white"
+                                    : "bg-gray-600 text-white"
+                                }`}
+                              >
+                                {card.cardType === "spell" ? "S" : "T"}
+                              </div>
                             </div>
                           )}
                         </Draggable>
@@ -1040,22 +1282,23 @@ const Game = () => {
                 Your Field
               </h2>
               <DragDropContext onDragEnd={onDragEnd}>
-                {/* Player's Field */}
-                <Droppable droppableId="player-monsters" direction="horizontal">
+                {/* Player's Combined Field (Monsters + Spells/Traps/Continuous) */}
+                <Droppable droppableId="player-field" direction="horizontal">
                   {(provided) => (
                     <div
                       ref={provided.innerRef}
                       {...provided.droppableProps}
                       className="bg-gray-700 rounded-lg p-4 min-h-32 flex gap-4 border border-gray-600 mb-6"
                     >
+                      {/* Render monsters first */}
                       {playerMonsters.map((card, index) => {
                         const monsterState = playerMonsterStates[index] || {
                           position: "attack",
                         };
                         return (
                           <Draggable
-                            key={`${card.id}-${index}`}
-                            draggableId={`${card.id}-${index}`}
+                            key={`monster-${card.id}-${index}`}
+                            draggableId={`monster-${card.id}-${index}`}
                             index={index}
                           >
                             {(provided) => (
@@ -1131,13 +1374,80 @@ const Game = () => {
                           </Draggable>
                         );
                       })}
-                      {playerMonsters.length === 0 && (
-                        <div className="w-full flex items-center justify-center">
-                          <p className="text-gray-400">
-                            Drag cards here to play them
-                          </p>
+                      {/* Render normal spells/traps after monsters */}
+                      {playerSpells.map((card, index) => (
+                        <Draggable
+                          key={`spell-${card.id}-${index}`}
+                          draggableId={`spell-${card.id}-${index}`}
+                          index={playerMonsters.length + index}
+                        >
+                          {(provided) => (
+                            <div
+                              ref={provided.innerRef}
+                              {...provided.draggableProps}
+                              {...provided.dragHandleProps}
+                              className="bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border border-gray-600 relative"
+                            >
+                              <img
+                                src={card.image}
+                                alt={card.name}
+                                className="w-full h-full object-cover"
+                              />
+                              {/* Spell/Trap type indicator */}
+                              <div
+                                className={`absolute top-1 left-1 px-1 text-xs font-bold rounded ${
+                                  card.cardType === "spell"
+                                    ? "bg-green-600 text-white"
+                                    : card.cardType === "trap"
+                                    ? "bg-purple-600 text-white"
+                                    : "bg-gray-600 text-white"
+                                }`}
+                              >
+                                {card.cardType === "spell" ? "S" : "T"}
+                              </div>
+                              {/* Activation button for spells only */}
+                              {card.cardType === "spell" &&
+                                turnPlayer === "player" &&
+                                phase === "Main Phase" && (
+                                  <button
+                                    className="absolute bottom-1 left-1 right-1 bg-blue-600 text-white text-xs px-1 rounded hover:bg-blue-700"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      activateSpellEffect(index, card);
+                                    }}
+                                  >
+                                    Activate
+                                  </button>
+                                )}
+                            </div>
+                          )}
+                        </Draggable>
+                      ))}
+                      {/* Render continuous spells after normal spells/traps */}
+                      {continuousSpells.map((card, index) => (
+                        <div
+                          key={`continuous-spell-${card.id}-${index}`}
+                          className="bg-green-900 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border-2 border-green-500 relative opacity-90"
+                        >
+                          <img
+                            src={card.image}
+                            alt={card.name}
+                            className="w-full h-full object-cover"
+                          />
+                          <div className="absolute top-1 left-1 px-1 text-xs font-bold rounded bg-green-700 text-white">
+                            CONT
+                          </div>
                         </div>
-                      )}
+                      ))}
+                      {playerMonsters.length === 0 &&
+                        playerSpells.length === 0 &&
+                        continuousSpells.length === 0 && (
+                          <div className="w-full flex items-center justify-center">
+                            <p className="text-gray-400">
+                              Drag cards here to play them
+                            </p>
+                          </div>
+                        )}
                       {provided.placeholder}
                     </div>
                   )}
@@ -1166,7 +1476,7 @@ const Game = () => {
                               {...provided.draggableProps}
                               {...provided.dragHandleProps}
                               className={
-                                "bg-gray-800 rounded-md w-24 h-36 flex-shrink-0 overflow-hidden border border-gray-600 hover:border-yellow-400 transition-transform hover:-translate-y-2 hover:scale-105 hover:z-10"
+                                "bg-gray-800 rounded-md w-24 h-36 flex-shrink-0 overflow-hidden border border-gray-600 hover:border-yellow-400 transition-transform hover:-translate-y-2 hover:scale-105 hover:z-10 relative"
                               }
                             >
                               <img
@@ -1174,6 +1484,20 @@ const Game = () => {
                                 alt={card.name}
                                 className="w-full h-full object-cover"
                               />
+                              {/* Card type indicator */}
+                              <div
+                                className={`absolute top-1 left-1 px-1 text-xs font-bold rounded ${
+                                  card.cardType === "monster"
+                                    ? "bg-red-600 text-white"
+                                    : card.cardType === "spell"
+                                    ? "bg-green-600 text-white"
+                                    : card.cardType === "trap"
+                                    ? "bg-purple-600 text-white"
+                                    : "bg-gray-600 text-white"
+                                }`}
+                              >
+                                {card.cardType?.charAt(0).toUpperCase()}
+                              </div>
                             </div>
                           )}
                         </Draggable>
