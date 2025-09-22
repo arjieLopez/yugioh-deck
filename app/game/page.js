@@ -104,6 +104,8 @@ function shuffleArray(array) {
   return arr;
 }
 const Game = () => {
+  // Graveyard modal state
+  const [showGraveyard, setShowGraveyard] = useState(false);
   // Continuous Spell/Trap state
   const [continuousSpells, setContinuousSpells] = useState([]);
   const [continuousTraps, setContinuousTraps] = useState([]);
@@ -129,6 +131,10 @@ const Game = () => {
     });
   };
   // Spell/Trap effect functions
+  // Function to add a card to graveyard
+  const sendToGraveyard = (card) => {
+    setGraveyard((prev) => [...prev, card]);
+  };
   const activateSpellEffect = (spellIndex, spellCard) => {
     const spellName = spellCard.name.toLowerCase();
     // Handle continuous and field spells
@@ -204,7 +210,7 @@ const Game = () => {
     const newSpells = [...playerSpells];
     const activatedSpell = newSpells.splice(spellIndex, 1)[0];
     setPlayerSpells(newSpells);
-    setGraveyard([...graveyard, activatedSpell]);
+    sendToGraveyard(activatedSpell);
   };
 
   const activateTrapEffect = (trapIndex, trapCard, triggerType) => {
@@ -247,7 +253,7 @@ const Game = () => {
     const newTraps = [...playerSpells];
     const activatedTrap = newTraps.splice(trapIndex, 1)[0];
     setPlayerSpells(newTraps);
-    setGraveyard([...graveyard, activatedTrap]);
+    sendToGraveyard(activatedTrap);
   };
   // Reset attack and position change status for all monsters
   const resetAttackStatus = () => {
@@ -459,6 +465,18 @@ const Game = () => {
   };
 
   const resolveBattle = (attackerIndex, defenderIndex) => {
+    // Helper to send destroyed monsters to graveyard
+    const sendDestroyedToGraveyard = (oldArr, newArr, originalArr) => {
+      // oldArr: array before removal, newArr: after removal, originalArr: reference (playerMonsters or opponentMonsters)
+      if (oldArr.length > newArr.length) {
+        // Find which index was removed
+        for (let i = 0; i < oldArr.length; i++) {
+          if (!newArr.includes(oldArr[i])) {
+            sendToGraveyard(oldArr[i]);
+          }
+        }
+      }
+    };
     // Check for trap triggers before resolving battle
     checkTrapTriggers("attack");
 
@@ -491,6 +509,11 @@ const Game = () => {
         newBattleLog.push(
           `${attacker.name} destroys ${defender.name} and deals ${damage} damage!`
         );
+        sendDestroyedToGraveyard(
+          opponentMonsters,
+          newOpponentMonsters,
+          opponentMonsters
+        );
       } else if (defenderATK > attackerATK) {
         // Defender wins
         newPlayerMonsters = newPlayerMonsters.filter(
@@ -503,6 +526,11 @@ const Game = () => {
         setLifePoints((prev) => Math.max(0, prev - damage));
         newBattleLog.push(
           `${defender.name} destroys ${attacker.name} and you take ${damage} damage!`
+        );
+        sendDestroyedToGraveyard(
+          playerMonsters,
+          newPlayerMonsters,
+          playerMonsters
         );
       } else {
         // Both destroyed
@@ -521,6 +549,16 @@ const Game = () => {
         newBattleLog.push(
           `${attacker.name} and ${defender.name} destroy each other!`
         );
+        sendDestroyedToGraveyard(
+          playerMonsters,
+          newPlayerMonsters,
+          playerMonsters
+        );
+        sendDestroyedToGraveyard(
+          opponentMonsters,
+          newOpponentMonsters,
+          opponentMonsters
+        );
       }
     } else {
       // Attack vs Defense
@@ -534,6 +572,11 @@ const Game = () => {
         );
         newBattleLog.push(
           `${attacker.name} destroys ${defender.name} in defense position!`
+        );
+        sendDestroyedToGraveyard(
+          opponentMonsters,
+          newOpponentMonsters,
+          opponentMonsters
         );
       } else if (attackerATK < defenderDEF) {
         // Attacker takes damage
@@ -845,6 +888,8 @@ const Game = () => {
       setPlayerMonsterStates([]);
       setOpponentMonsterStates([]);
       setHasAttacked([]);
+      // Reset graveyard when starting new game
+      setGraveyard([]);
       // ... rest of your initialization code ...
       setPlayerDeck(shuffled.slice(5)); // remaining cards after opening hand
       setPlayerHand(shuffled.slice(0, 5));
@@ -1512,23 +1557,214 @@ const Game = () => {
           {/* Game Instructions */}
           <div className="bg-gray-800 rounded-lg p-6">
             <h2 className="text-xl font-bold text-yellow-500 mb-4">
-              How to Play
+              How to Play - Current Mechanics
             </h2>
-            <ol className="list-decimal list-inside space-y-2 text-gray-300">
-              <li>
-                Draw cards from your deck by clicking the "Draw Card" button.
+            <ol className="list-decimal list-inside space-y-3 text-gray-300">
+              <li className="font-semibold text-yellow-400">Turn Structure:</li>
+              <ul className="list-disc list-inside ml-6 mt-1 space-y-1">
+                <li>
+                  <span className="font-medium">Draw Phase:</span> Draw 1 card
+                  automatically
+                </li>
+                <li>
+                  <span className="font-medium">Main Phase:</span> Summon
+                  monsters, set spells/traps, change positions
+                </li>
+                <li>
+                  <span className="font-medium">Battle Phase:</span> Attack
+                  opponent's monsters or directly
+                </li>
+                <li>
+                  <span className="font-medium">End Phase:</span> Discard down
+                  to 6 cards if needed
+                </li>
+              </ul>
+
+              <li className="font-semibold text-yellow-400">
+                Monster Zone Rules:
               </li>
-              <li>Drag cards from your hand to the field to play them.</li>
-              <li>Adjust life points using the + and - buttons.</li>
-              <li>End your turn by clicking the "End Turn" button.</li>
-              <li>
-                The first player to reduce their opponent's Life Points to 0
-                wins!
+              <ul className="list-disc list-inside ml-6 mt-1 space-y-1">
+                <li>Maximum 5 monsters on field</li>
+                <li>Drag monsters from hand to summon (Main Phase only)</li>
+                <li>One Normal Summon per turn</li>
+                <li>Click "Flip" button to change position (ATK/DEF)</li>
+                <li>Can only change position once per turn</li>
+              </ul>
+
+              <li className="font-semibold text-yellow-400">
+                Spell/Trap Zone Rules:
               </li>
+              <ul className="list-disc list-inside ml-6 mt-1 space-y-1">
+                <li>Maximum 5 spells/traps on field</li>
+                <li>Drag spells/traps from hand to set them</li>
+                <li>Click "Activate" to use spell/trap effects</li>
+                <li>Spells go to graveyard after activation</li>
+                <li>Traps can be activated in response to actions</li>
+              </ul>
+
+              <li className="font-semibold text-yellow-400">
+                Battle Mechanics:
+              </li>
+              <ul className="list-disc list-inside ml-6 mt-1 space-y-1">
+                <li>Select attacker during your Battle Phase</li>
+                <li>Click opponent's monster to attack it</li>
+                <li>Click "Direct Attack" area if no monsters</li>
+                <li>ATK vs ATK: Higher ATK wins, difference as damage</li>
+                <li>
+                  ATK vs DEF: Destroy if ATK &gt; DEF, take damage if ATK &lt;
+                  DEF
+                </li>
+                <li>Monsters can only attack once per turn</li>
+              </ul>
+
+              <li className="font-semibold text-yellow-400">
+                Card Effects Implemented:
+              </li>
+              <ul className="list-disc list-inside ml-6 mt-1 space-y-1">
+                <li>
+                  <span className="text-green-400">Pot of Greed:</span> Draw 2
+                  cards
+                </li>
+                <li>
+                  <span className="text-green-400">Dark Hole:</span> Destroy all
+                  monsters
+                </li>
+                <li>
+                  <span className="text-green-400">Monster Reborn:</span> Revive
+                  from graveyard
+                </li>
+                <li>
+                  <span className="text-purple-400">Mirror Force:</span> Destroy
+                  attacking monsters
+                </li>
+                <li>
+                  <span className="text-purple-400">Magic Cylinder:</span>{" "}
+                  Reflect attack damage
+                </li>
+                <li>
+                  <span className="text-purple-400">Solemn Warning:</span>{" "}
+                  Negate summons (pay 2000 LP)
+                </li>
+              </ul>
+
+              <li className="font-semibold text-yellow-400">
+                Graveyard System:
+              </li>
+              <ul className="list-disc list-inside ml-6 mt-1 space-y-1">
+                <li>Click the purple portal button to view graveyard</li>
+                <li>Destroyed monsters go to graveyard</li>
+                <li>Used spells/traps go to graveyard</li>
+                <li>Some cards can interact with graveyard</li>
+              </ul>
+
+              <li className="font-semibold text-yellow-400">Win Conditions:</li>
+              <ul className="list-disc list-inside ml-6 mt-1 space-y-1">
+                <li>Reduce opponent's Life Points to 0</li>
+                <li>Opponent cannot draw a card during Draw Phase</li>
+                <li>Opponent surrenders</li>
+              </ul>
+
+              <li className="font-semibold text-yellow-400">Controls:</li>
+              <ul className="list-disc list-inside ml-6 mt-1 space-y-1">
+                <li>Drag &amp; drop cards between zones</li>
+                <li>+/- buttons to adjust Life Points</li>
+                <li>"Next Phase" button to progress turns</li>
+                <li>Click monsters to attack/select</li>
+                <li>Click buttons on cards to activate effects</li>
+              </ul>
             </ol>
           </div>
         </div>
       </main>
+      {/* Fixed Graveyard Button in Bottom Right */}
+      <div className="fixed bottom-6 right-6 z-40">
+        <button
+          onClick={() => setShowGraveyard(!showGraveyard)}
+          className="flex items-center justify-center w-12 h-12 rounded-full bg-purple-900 border-2 border-purple-500 hover:bg-purple-700 transition-all hover:scale-110 shadow-lg"
+          title="View Graveyard"
+        >
+          <svg
+            width="24"
+            height="24"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+          >
+            <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
+          </svg>
+          {graveyard.length > 0 && (
+            <span className="absolute -top-2 -right-2 bg-red-600 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">
+              {graveyard.length}
+            </span>
+          )}
+        </button>
+      </div>
+      {/* Fixed Graveyard Modal in Bottom Right */}
+      {showGraveyard && (
+        <div className="fixed bottom-20 right-6 z-50">
+          <div className="bg-gray-800 rounded-lg p-4 w-80 border border-purple-500 shadow-lg">
+            <div className="flex justify-between items-center mb-3">
+              <h3 className="text-lg font-bold text-yellow-400">Graveyard</h3>
+              <button
+                className="text-gray-400 hover:text-white p-1 rounded-full hover:bg-gray-700"
+                onClick={() => setShowGraveyard(false)}
+              >
+                <svg
+                  width="20"
+                  height="20"
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    strokeWidth="2"
+                    d="M6 18L18 6M6 6l12 12"
+                  ></path>
+                </svg>
+              </button>
+            </div>
+            <div className="grid grid-cols-4 gap-2 max-h-64 overflow-y-auto">
+              {graveyard.map((card, index) => (
+                <div
+                  key={index}
+                  className="bg-gray-700 rounded-md w-16 h-24 flex-shrink-0 overflow-hidden relative"
+                >
+                  <img
+                    src={card.image || "/images/background.png"}
+                    alt={card.name}
+                    className="w-full h-full object-cover"
+                  />
+                  {/* Card type indicator */}
+                  <div
+                    className={`absolute top-1 left-1 px-1 text-xs font-bold rounded ${
+                      card.cardType === "monster"
+                        ? "bg-red-600 text-white"
+                        : card.cardType === "spell"
+                        ? "bg-green-600 text-white"
+                        : card.cardType === "trap"
+                        ? "bg-purple-600 text-white"
+                        : "bg-gray-600 text-white"
+                    }`}
+                  >
+                    {card.cardType?.charAt(0).toUpperCase()}
+                  </div>
+                </div>
+              ))}
+            </div>
+            {graveyard.length === 0 && (
+              <p className="text-gray-400 text-center py-4">
+                Graveyard is empty
+              </p>
+            )}
+            <div className="mt-3 text-xs text-gray-400">
+              Total: {graveyard.length} cards
+            </div>
+          </div>
+        </div>
+      )}
       <Footer />
     </div>
   );
