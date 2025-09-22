@@ -133,6 +133,7 @@ const Game = () => {
   // Spell/Trap effect functions
   // Function to add a card to graveyard
   const sendToGraveyard = (card) => {
+    // Only add player's cards to graveyard, not opponent's
     setGraveyard((prev) => [...prev, card]);
   };
   const activateSpellEffect = (spellIndex, spellCard) => {
@@ -206,7 +207,7 @@ const Game = () => {
       // Default effect for unknown spells
       setBattleLog([...battleLog, `${spellCard.name} activated!`]);
     }
-    // Move spell to graveyard after activation
+    // Move spell to graveyard after activation (player's spell)
     const newSpells = [...playerSpells];
     const activatedSpell = newSpells.splice(spellIndex, 1)[0];
     setPlayerSpells(newSpells);
@@ -230,7 +231,7 @@ const Game = () => {
     ) {
       // Reflect attack damage
       const damage = 1000; // Example damage
-      setOpponentLifePoints((prev) => Math.max(0, prev - damage));
+      updateOpponentLifePoints(opponentLifePoints - damage);
       setBattleLog([
         ...battleLog,
         `Magic Cylinder activated: Reflected ${damage} damage!`,
@@ -240,7 +241,7 @@ const Game = () => {
       triggerType === "summon"
     ) {
       // Negate summon and pay 2000 LP
-      setLifePoints((prev) => Math.max(0, prev - 2000));
+      updateLifePoints(lifePoints - 2000);
       setBattleLog([
         ...battleLog,
         "Solemn Warning activated: Summon negated! Paid 2000 LP.",
@@ -249,7 +250,7 @@ const Game = () => {
       // Default effect for unknown traps
       setBattleLog([...battleLog, `${trapCard.name} activated!`]);
     }
-    // Move trap to graveyard after activation
+    // Move trap to graveyard after activation (player's trap)
     const newTraps = [...playerSpells];
     const activatedTrap = newTraps.splice(trapIndex, 1)[0];
     setPlayerSpells(newTraps);
@@ -288,7 +289,7 @@ const Game = () => {
         if (playerMonsters.length === 0) {
           // Direct attack
           const damage = opponentMonsters[attackerIndex].atk || 1000;
-          setLifePoints((prev) => Math.max(0, prev - damage));
+          updateLifePoints(lifePoints - damage);
           setBattleLog([
             ...battleLog,
             `Opponent's ${opponentMonsters[attackerIndex].name} directly attacks for ${damage} damage!`,
@@ -326,6 +327,7 @@ const Game = () => {
     if (defenderState.position === "attack") {
       // Attack vs Attack
       if (attackerATK > defenderATK) {
+        // Opponent wins - player's monster destroyed
         newPlayerMonsters = newPlayerMonsters.filter(
           (_, i) => i !== defenderIndex
         );
@@ -333,11 +335,14 @@ const Game = () => {
           (_, i) => i !== defenderIndex
         );
         const damage = attackerATK - defenderATK;
-        setLifePoints((prev) => Math.max(0, prev - damage));
+        updateLifePoints(lifePoints - damage);
         newBattleLog.push(
           `Opponent's ${attacker.name} destroys your ${defender.name} and deals ${damage} damage!`
         );
+        // Add player's destroyed monster to graveyard
+        sendToGraveyard(defender);
       } else if (defenderATK > attackerATK) {
+        // Player wins - opponent's monster destroyed
         newOpponentMonsters = newOpponentMonsters.filter(
           (_, i) => i !== attackerIndex
         );
@@ -345,11 +350,13 @@ const Game = () => {
           (_, i) => i !== attackerIndex
         );
         const damage = defenderATK - attackerATK;
-        setOpponentLifePoints((prev) => Math.max(0, prev - damage));
+        updateOpponentLifePoints(opponentLifePoints - damage);
         newBattleLog.push(
           `Your ${defender.name} destroys opponent's ${attacker.name} and they take ${damage} damage!`
         );
+        // Opponent's card destroyed - NOT added to graveyard
       } else {
+        // Both destroyed
         newPlayerMonsters = newPlayerMonsters.filter(
           (_, i) => i !== defenderIndex
         );
@@ -365,10 +372,13 @@ const Game = () => {
         newBattleLog.push(
           `${attacker.name} and ${defender.name} destroy each other!`
         );
+        // Only add player's card to graveyard
+        sendToGraveyard(defender);
       }
     } else {
       // Attack vs Defense
       if (attackerATK > defenderDEF) {
+        // Defender destroyed
         newPlayerMonsters = newPlayerMonsters.filter(
           (_, i) => i !== defenderIndex
         );
@@ -378,9 +388,12 @@ const Game = () => {
         newBattleLog.push(
           `Opponent's ${attacker.name} destroys your ${defender.name} in defense position!`
         );
+        // Add player's destroyed monster to graveyard
+        sendToGraveyard(defender);
       } else if (attackerATK < defenderDEF) {
+        // Attacker takes damage
         const damage = defenderDEF - attackerATK;
-        setOpponentLifePoints((prev) => Math.max(0, prev - damage));
+        updateOpponentLifePoints(opponentLifePoints - damage);
         newBattleLog.push(
           `Opponent's ${attacker.name} fails to destroy your ${defender.name}! They take ${damage} damage!`
         );
@@ -398,6 +411,7 @@ const Game = () => {
   };
   // Change monster position (attack/defense)
   const changeMonsterPosition = (monsterIndex) => {
+    if (gameOver) return;
     if (phase !== "Main Phase" || turnPlayer !== "player") {
       alert("You can only change positions during your Main Phase.");
       return;
@@ -430,6 +444,7 @@ const Game = () => {
   const [activeTraps, setActiveTraps] = useState([]);
   const [graveyard, setGraveyard] = useState([]);
   const handleSelectAttacker = (monsterIndex) => {
+    if (gameOver) return;
     if (phase !== "Battle Phase" || turnPlayer !== "player") return;
     setSelectedAttacker(monsterIndex);
     setBattlePhaseState("attacking");
@@ -450,7 +465,7 @@ const Game = () => {
       // Direct attack
       const attacker = playerMonsters[selectedAttacker];
       const damage = attacker.atk || 1000; // Use actual ATK or default to 1000
-      setOpponentLifePoints((prev) => Math.max(0, prev - damage));
+      updateOpponentLifePoints(opponentLifePoints - damage);
       setBattleLog([
         ...battleLog,
         `${attacker.name} directly attacks for ${damage} damage!`,
@@ -465,18 +480,22 @@ const Game = () => {
   };
 
   const resolveBattle = (attackerIndex, defenderIndex) => {
-    // Helper to send destroyed monsters to graveyard
-    const sendDestroyedToGraveyard = (oldArr, newArr, originalArr) => {
-      // oldArr: array before removal, newArr: after removal, originalArr: reference (playerMonsters or opponentMonsters)
+    // Helper to send destroyed monsters to graveyard (player's cards only)
+    const sendDestroyedToGraveyard = (oldArr, newArr, isPlayerCard) => {
       if (oldArr.length > newArr.length) {
-        // Find which index was removed
+        // Find which card was removed
         for (let i = 0; i < oldArr.length; i++) {
           if (!newArr.includes(oldArr[i])) {
-            sendToGraveyard(oldArr[i]);
+            // Only send to graveyard if it's player's card
+            if (isPlayerCard) {
+              sendToGraveyard(oldArr[i]);
+            }
+            break; // Only one card should be removed
           }
         }
       }
     };
+
     // Check for trap triggers before resolving battle
     checkTrapTriggers("attack");
 
@@ -497,7 +516,7 @@ const Game = () => {
     if (defenderState.position === "attack") {
       // Attack vs Attack
       if (attackerATK > defenderATK) {
-        // Attacker wins
+        // Attacker wins - opponent's monster destroyed
         newOpponentMonsters = newOpponentMonsters.filter(
           (_, i) => i !== defenderIndex
         );
@@ -505,17 +524,13 @@ const Game = () => {
           (_, i) => i !== defenderIndex
         );
         damage = attackerATK - defenderATK;
-        setOpponentLifePoints((prev) => Math.max(0, prev - damage));
+        updateOpponentLifePoints(opponentLifePoints - damage);
         newBattleLog.push(
           `${attacker.name} destroys ${defender.name} and deals ${damage} damage!`
         );
-        sendDestroyedToGraveyard(
-          opponentMonsters,
-          newOpponentMonsters,
-          opponentMonsters
-        );
+        // Opponent's card destroyed - don't add to player's graveyard
       } else if (defenderATK > attackerATK) {
-        // Defender wins
+        // Defender wins - player's monster destroyed
         newPlayerMonsters = newPlayerMonsters.filter(
           (_, i) => i !== attackerIndex
         );
@@ -523,42 +538,32 @@ const Game = () => {
           (_, i) => i !== attackerIndex
         );
         damage = defenderATK - attackerATK;
-        setLifePoints((prev) => Math.max(0, prev - damage));
+        updateLifePoints(lifePoints - damage);
         newBattleLog.push(
           `${defender.name} destroys ${attacker.name} and you take ${damage} damage!`
         );
-        sendDestroyedToGraveyard(
-          playerMonsters,
-          newPlayerMonsters,
-          playerMonsters
-        );
+        // Player's card destroyed - add to graveyard
+        sendDestroyedToGraveyard(playerMonsters, newPlayerMonsters, true);
       } else {
         // Both destroyed
         newPlayerMonsters = newPlayerMonsters.filter(
-          (_, i) => i !== attackerIndex
+          (_, i) => i !== defenderIndex
         );
         newOpponentMonsters = newOpponentMonsters.filter(
-          (_, i) => i !== defenderIndex
-        );
-        newPlayerMonsterStates = newPlayerMonsterStates.filter(
           (_, i) => i !== attackerIndex
         );
-        newOpponentMonsterStates = newOpponentMonsterStates.filter(
+        newPlayerMonsterStates = newPlayerMonsterStates.filter(
           (_, i) => i !== defenderIndex
+        );
+        newOpponentMonsterStates = newOpponentMonsterStates.filter(
+          (_, i) => i !== attackerIndex
         );
         newBattleLog.push(
           `${attacker.name} and ${defender.name} destroy each other!`
         );
-        sendDestroyedToGraveyard(
-          playerMonsters,
-          newPlayerMonsters,
-          playerMonsters
-        );
-        sendDestroyedToGraveyard(
-          opponentMonsters,
-          newOpponentMonsters,
-          opponentMonsters
-        );
+        // Only add player's card to graveyard
+        sendDestroyedToGraveyard(playerMonsters, newPlayerMonsters, true);
+        // Opponent's card NOT added to graveyard
       }
     } else {
       // Attack vs Defense
@@ -573,15 +578,11 @@ const Game = () => {
         newBattleLog.push(
           `${attacker.name} destroys ${defender.name} in defense position!`
         );
-        sendDestroyedToGraveyard(
-          opponentMonsters,
-          newOpponentMonsters,
-          opponentMonsters
-        );
+        // Opponent's card destroyed - don't add to player's graveyard
       } else if (attackerATK < defenderDEF) {
         // Attacker takes damage
         damage = defenderDEF - attackerATK;
-        setLifePoints((prev) => Math.max(0, prev - damage));
+        updateLifePoints(lifePoints - damage);
         newBattleLog.push(
           `${attacker.name} fails to destroy ${defender.name}! You take ${damage} damage!`
         );
@@ -636,11 +637,14 @@ const Game = () => {
   const [phase, setPhase] = useState("Draw Phase");
   // Track normal summon usage
   const [normalSummonUsed, setNormalSummonUsed] = useState(false);
+  // Game over state
+  const [gameOver, setGameOver] = useState(null);
+
   // Phase logic
   function startDrawPhase() {
     if (turnPlayer === "player") {
       if (playerDeck.length === 0) {
-        alert("You lose! No cards left to draw.");
+        setGameOver("lose");
         return;
       }
       const [drawn, ...rest] = playerDeck;
@@ -649,6 +653,10 @@ const Game = () => {
       setPhase("Main Phase");
       setNormalSummonUsed(false); // Reset summon flag at start of turn
     } else {
+      if (opponentDeck.length === 0) {
+        setGameOver("win");
+        return;
+      }
       executeOpponentTurn();
     }
   }
@@ -689,12 +697,13 @@ const Game = () => {
   const executeOpponentTurn = async () => {
     // Prevent multiple simultaneous executions
     if (isOpponentThinking) return;
+    if (gameOver) return;
     setIsOpponentThinking(true);
     try {
       // Draw Phase
       if (phase === "Draw Phase") {
         if (opponentDeck.length === 0) {
-          alert("Opponent loses! No cards left to draw.");
+          setGameOver("win");
           return;
         }
         const [drawn, ...rest] = opponentDeck;
@@ -833,13 +842,10 @@ const Game = () => {
         "Opponent activated Dark Hole: All monsters destroyed!",
       ]);
     }
-    // Add more spell effects as needed
-
-    // Move spell to graveyard
+    // Move spell to graveyard - but opponent's spells should NOT go to player's graveyard
     const newSpells = [...opponentSpells];
     const activatedSpell = newSpells.splice(spellIndex, 1)[0];
     setOpponentSpells(newSpells);
-    setGraveyard([...graveyard, activatedSpell]);
   };
   const [showDeckSelect, setShowDeckSelect] = useState(true); // Show deck selection
   const tcgImages = useTCGHandImages(playerHand);
@@ -907,6 +913,7 @@ const Game = () => {
   }, [selectedDeckName, savedDecks]);
   // Handle drag and drop
   const onDragEnd = (result) => {
+    if (gameOver) return;
     const { source, destination } = result;
     if (!destination) return;
 
@@ -1051,9 +1058,201 @@ const Game = () => {
     // Draw happens at the start of the *next* turn
   };
 
+  // Check for win/lose conditions
+  const checkWinConditions = () => {
+    // Player wins if opponent LP reaches 0
+    if (opponentLifePoints <= 0) {
+      setGameOver("win");
+      return true;
+    }
+    return false;
+  };
+
+  const checkLoseConditions = () => {
+    // Player loses if their LP reaches 0
+    if (lifePoints <= 0) {
+      setGameOver("lose");
+      return true;
+    }
+    // Player loses if they can't draw a card during draw phase
+    if (
+      phase === "Draw Phase" &&
+      turnPlayer === "player" &&
+      playerDeck.length === 0
+    ) {
+      setGameOver("lose");
+      return true;
+    }
+    return false;
+  };
+
+  // Check opponent win/lose conditions
+  const checkOpponentWinConditions = () => {
+    if (lifePoints <= 0) {
+      // Opponent wins if player LP reaches 0
+      return true;
+    }
+    return false;
+  };
+
+  const checkOpponentLoseConditions = () => {
+    if (opponentLifePoints <= 0) {
+      // Opponent loses if their LP reaches 0
+      return true;
+    }
+    if (
+      phase === "Draw Phase" &&
+      turnPlayer === "opponent" &&
+      opponentDeck.length === 0
+    ) {
+      // Opponent loses if they can't draw
+      return true;
+    }
+    return false;
+  };
+
+  // Wrapped life point setters with game over check
+  const updateLifePoints = (newLp) => {
+    const updatedLp = Math.max(0, newLp);
+    setLifePoints(updatedLp);
+    if (updatedLp <= 0 && !gameOver) {
+      setGameOver("lose");
+    }
+  };
+
+  const updateOpponentLifePoints = (newLp) => {
+    const updatedLp = Math.max(0, newLp);
+    setOpponentLifePoints(updatedLp);
+    if (updatedLp <= 0 && !gameOver) {
+      setGameOver("win");
+    }
+  };
+
+  useEffect(() => {
+    // Check if game should immediately end (unlikely but possible)
+    if (lifePoints <= 0) setGameOver("lose");
+    if (opponentLifePoints <= 0) setGameOver("win");
+  }, [lifePoints, opponentLifePoints]);
+
+  // Properly resets all game state to initial values
+  const resetGame = () => {
+    setGameOver(null);
+    setLifePoints(8000);
+    setOpponentLifePoints(8000);
+    setPlayerHand([]);
+    setPlayerMonsters([]);
+    setPlayerSpells([]);
+    setOpponentMonsters([]);
+    setOpponentSpells([]);
+    setGraveyard([]);
+    setPlayerMonsterStates([]);
+    setOpponentMonsterStates([]);
+    setHasAttacked([]);
+    setContinuousSpells([]);
+    setContinuousTraps([]);
+    setActiveSpells([]);
+    setActiveTraps([]);
+    setBattleLog([]);
+    setSelectedAttacker(null);
+    setSelectedTarget(null);
+    setBattlePhaseState("selecting");
+    setTurnPlayer("player");
+    setPhase("Draw Phase");
+    setTurnCount(1);
+    setNormalSummonUsed(false);
+    setShowDeckSelect(true);
+    setSelectedDeckName("");
+    setPlayerDeck([]);
+    setOpponentDeck([]);
+    setOpponentHand([]);
+  };
+
   return (
     <div className="w-full min-h-screen flex flex-col bg-gray-950">
       <Navbar />
+
+      {/* Game Over Modal */}
+      {gameOver && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-70">
+          <div className="bg-gray-800 rounded-lg p-8 w-full max-w-md border-4 border-yellow-500 text-center">
+            <h2 className="text-4xl font-bold mb-4 text-yellow-400">
+              {gameOver === "win" ? "VICTORY!" : "DEFEAT!"}
+            </h2>
+            <div className="text-2xl mb-6 text-white">
+              {gameOver === "win"
+                ? "You defeated your opponent!"
+                : "You have been defeated!"}
+            </div>
+            <div className="text-lg text-gray-300 mb-6">
+              {gameOver === "lose" &&
+                lifePoints <= 0 &&
+                "Your Life Points reached 0!"}
+              {gameOver === "lose" &&
+                playerDeck.length === 0 &&
+                "You couldn't draw a card!"}
+              {gameOver === "win" &&
+                opponentLifePoints <= 0 &&
+                "Opponent's Life Points reached 0!"}
+            </div>
+            <div className="flex justify-center space-x-4">
+              <button
+                onClick={() => {
+                  resetGame();
+                }}
+                className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold transition-colors"
+              >
+                New Game
+              </button>
+              <button
+                onClick={() => {
+                  resetGame();
+                  // Delay to ensure state reset before reinitializing
+                  setTimeout(() => {
+                    if (selectedDeckName) {
+                      const found = savedDecks.find(
+                        (d) => d.name === selectedDeckName
+                      );
+                      if (found) {
+                        const deckCards = found.cards.map((card, idx) => ({
+                          ...card,
+                          id: card.id
+                            ? String(card.id) + "-" + idx
+                            : "card-" + idx,
+                          image:
+                            card.card_images?.[0]?.image_url_small ||
+                            "/images/background.png",
+                          atk: card.type?.includes("Monster")
+                            ? card.atk || 0
+                            : undefined,
+                          def: card.type?.includes("Monster")
+                            ? card.def || 0
+                            : undefined,
+                          cardType: card.type?.includes("Monster")
+                            ? "monster"
+                            : card.type?.includes("Spell")
+                            ? "spell"
+                            : card.type?.includes("Trap")
+                            ? "trap"
+                            : "other",
+                        }));
+                        const shuffled = shuffleArray(deckCards);
+                        setPlayerDeck(shuffled.slice(5));
+                        setPlayerHand(shuffled.slice(0, 5));
+                        setOpponentDeck(shuffled.slice(5));
+                        setOpponentHand(shuffled.slice(0, 5));
+                        setShowDeckSelect(false);
+                      }
+                    }
+                  }, 100);
+                }}
+                className="px-6 py-3 bg-green-600 hover:bg-green-700 text-white rounded-lg font-semibold transition-colors"
+              >
+                Rematch
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <main className="flex-1">
         <div className="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8">
           <h1 className="text-3xl font-bold text-yellow-500 mb-8">
@@ -1101,249 +1300,121 @@ const Game = () => {
           )}
 
           {/* Game Board */}
-          <div className="bg-gray-800 rounded-lg p-6 mb-8">
-            {/* Turn/Phase UI inside main board */}
-            <div className="flex justify-between mb-6 items-center">
-              <div style={{ width: "181.31px" }} className="flex-shrink-0">
-                <p className="text-gray-300 font-semibold">
-                  Turn:{" "}
-                  <span
-                    className={
-                      turnPlayer === "player" ? "text-blue-400" : "text-red-400"
-                    }
-                  >
-                    {turnPlayer === "player" ? "Your Turn" : "Opponent's Turn"}
-                  </span>
-                </p>
-                <p className="text-gray-300 font-semibold">
-                  Phase: <span className="text-yellow-400">{phase}</span>
-                </p>
-                {turnPlayer === "opponent" && (
-                  <p className="text-sm text-gray-400 animate-pulse">
-                    Opponent is making moves...
-                  </p>
-                )}
-              </div>
-              <div className="flex space-x-6">
-                <div className="text-center">
-                  <p className="text-sm text-gray-400">Opponent</p>
-                  <p className="text-xl font-bold text-red-500">
-                    {opponentLifePoints} LP
-                  </p>
-                  <div className="flex mt-2">
-                    <button
-                      className="px-2 py-1 bg-gray-700 rounded-l-md hover:bg-gray-600"
-                      onClick={() =>
-                        setOpponentLifePoints(opponentLifePoints - 100)
+          {!gameOver && (
+            <div className="bg-gray-800 rounded-lg p-6 mb-8">
+              {/* Turn/Phase UI inside main board */}
+              <div className="flex justify-between mb-6 items-center">
+                <div style={{ width: "181.31px" }} className="flex-shrink-0">
+                  <p className="text-gray-300 font-semibold">
+                    Turn:{" "}
+                    <span
+                      className={
+                        turnPlayer === "player"
+                          ? "text-blue-400"
+                          : "text-red-400"
                       }
                     >
-                      <MinusIcon size={16} />
-                    </button>
-                    <button
-                      className="px-2 py-1 bg-gray-700 rounded-r-md hover:bg-gray-600"
-                      onClick={() =>
-                        setOpponentLifePoints(opponentLifePoints + 100)
-                      }
-                    >
-                      <PlusIcon size={16} />
-                    </button>
-                  </div>
-                </div>
-                <div className="text-center">
-                  <p className="text-sm text-gray-400">You</p>
-                  <p className="text-xl font-bold text-blue-500">
-                    {lifePoints} LP
+                      {turnPlayer === "player"
+                        ? "Your Turn"
+                        : "Opponent's Turn"}
+                    </span>
                   </p>
-                  <div className="flex mt-2">
-                    <button
-                      className="px-2 py-1 bg-gray-700 rounded-l-md hover:bg-gray-600"
-                      onClick={() => setLifePoints(lifePoints - 100)}
-                    >
-                      <MinusIcon size={16} />
-                    </button>
-                    <button
-                      className="px-2 py-1 bg-gray-700 rounded-r-md hover:bg-gray-600"
-                      onClick={() => setLifePoints(lifePoints + 100)}
-                    >
-                      <PlusIcon size={16} />
-                    </button>
-                  </div>
-                </div>
-              </div>
-              {/* Option 2: Replace button with message during opponent's turn */}
-              <div style={{ width: "181.31px" }} className="flex-shrink-0">
-                {turnPlayer === "player" ? (
-                  <button
-                    onClick={nextPhase}
-                    className="w-full px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:ring-offset-2 focus:ring-offset-gray-800 mb-2"
-                  >
-                    {phase === "Draw Phase" ? "Draw" : "Next Phase"}
-                  </button>
-                ) : (
-                  <p className="text-sm text-gray-400 animate-pulse py-2 text-center">
-                    Opponent's turn...
+                  <p className="text-gray-300 font-semibold">
+                    Phase: <span className="text-yellow-400">{phase}</span>
                   </p>
-                )}
-              </div>
-            </div>
-            {/* Opponent's Field */}
-            <div className="mb-8">
-              <h2 className="text-lg font-medium text-gray-300 mb-2">
-                Opponent's Field
-              </h2>
-              <DragDropContext onDragEnd={onDragEnd}>
-                <Droppable droppableId="opponent-field" direction="horizontal">
-                  {(provided) => (
-                    <div
-                      ref={provided.innerRef}
-                      {...provided.droppableProps}
-                      className="bg-gray-700 rounded-lg p-4 min-h-32 flex gap-4 border border-gray-600"
-                    >
-                      {opponentMonsters.map((card, index) => (
-                        <Draggable
-                          key={`${card.id}-${index}`}
-                          draggableId={`${card.id}-${index}`}
-                          index={index}
-                        >
-                          {(provided) => (
-                            <div
-                              ref={provided.innerRef}
-                              {...provided.draggableProps}
-                              {...provided.dragHandleProps}
-                              className={`bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border ${
-                                battlePhaseState === "attacking"
-                                  ? "cursor-pointer hover:border-red-400"
-                                  : "border-gray-600"
-                              }`}
-                              onClick={() => {
-                                if (
-                                  battlePhaseState === "attacking" &&
-                                  selectedAttacker !== null
-                                ) {
-                                  handleSelectTarget(index);
-                                }
-                              }}
-                              style={{ position: "relative" }}
-                            >
-                              <img
-                                src={card.image || "/images/background.png"}
-                                alt={card.name}
-                                className="w-full h-full object-cover"
-                              />
-                              {card.atk && (
-                                <div className="absolute bottom-0 left-0 right-0 bg-black bg-opacity-70 text-xs text-white text-center">
-                                  ATK: {card.atk}
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </Draggable>
-                      ))}
-                      {/* Add opponent's spell/trap cards to the same field */}
-                      {opponentSpells.map((card, index) => (
-                        <Draggable
-                          key={`${card.id}-${index + opponentMonsters.length}`}
-                          draggableId={`${card.id}-${
-                            index + opponentMonsters.length
-                          }`}
-                          index={index + opponentMonsters.length}
-                        >
-                          {(provided) => (
-                            <div
-                              ref={provided.innerRef}
-                              {...provided.draggableProps}
-                              {...provided.dragHandleProps}
-                              className="bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border border-gray-600 relative"
-                            >
-                              <img
-                                src={card.image || "/images/background.png"}
-                                alt={card.name}
-                                className="w-full h-full object-cover"
-                              />
-                              {/* Spell/Trap type indicator */}
-                              <div
-                                className={`absolute top-1 left-1 px-1 text-xs font-bold rounded ${
-                                  card.cardType === "spell"
-                                    ? "bg-green-600 text-white"
-                                    : card.cardType === "trap"
-                                    ? "bg-purple-600 text-white"
-                                    : "bg-gray-600 text-white"
-                                }`}
-                              >
-                                {card.cardType === "spell" ? "S" : "T"}
-                              </div>
-                            </div>
-                          )}
-                        </Draggable>
-                      ))}
-                      {/* Direct Attack Option */}
-                      {opponentMonsters.length === 0 &&
-                        battlePhaseState === "attacking" && (
-                          <div
-                            className="bg-red-800 rounded-md w-24 h-36 flex-shrink-0 overflow-hidden border border-red-500 cursor-pointer flex items-center justify-center"
-                            onClick={() => handleSelectTarget(null, true)}
-                          >
-                            <div className="text-white text-center p-2">
-                              <div className="font-bold">Direct</div>
-                              <div className="font-bold">Attack</div>
-                              <div className="text-xs mt-2">
-                                Click to attack directly
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      {opponentMonsters.length === 0 &&
-                        opponentSpells.length === 0 && (
-                          <div className="w-full flex items-center justify-center">
-                            <p className="text-gray-400">
-                              Opponent’s field is empty
-                            </p>
-                          </div>
-                        )}
-                      {provided.placeholder}
-                    </div>
+                  {turnPlayer === "opponent" && (
+                    <p className="text-sm text-gray-400 animate-pulse">
+                      Opponent is making moves...
+                    </p>
                   )}
-                </Droppable>
-              </DragDropContext>
-              {/* Battle Log Display */}
-              {phase === "Battle Phase" && battleLog.length > 0 && (
-                <div className="mb-4 p-3 bg-gray-900 rounded-lg">
-                  <h3 className="text-md font-medium text-yellow-400 mb-2">
-                    Battle Log
-                  </h3>
-                  <div className="max-h-32 overflow-y-auto">
-                    {battleLog.map((log, index) => (
-                      <p key={index} className="text-sm text-gray-300 mb-1">
-                        {log}
-                      </p>
-                    ))}
+                </div>
+                <div className="flex space-x-6">
+                  <div className="text-center">
+                    <p className="text-sm text-gray-400">Opponent</p>
+                    <p className="text-xl font-bold text-red-500">
+                      {opponentLifePoints} LP
+                    </p>
+                    <div className="flex mt-2">
+                      <button
+                        className="px-2 py-1 bg-gray-700 rounded-l-md hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                        onClick={() =>
+                          updateOpponentLifePoints(opponentLifePoints - 100)
+                        }
+                        disabled={gameOver}
+                      >
+                        <MinusIcon size={16} />
+                      </button>
+                      <button
+                        className="px-2 py-1 bg-gray-700 rounded-r-md hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                        onClick={() =>
+                          updateOpponentLifePoints(opponentLifePoints + 100)
+                        }
+                        disabled={gameOver}
+                      >
+                        <PlusIcon size={16} />
+                      </button>
+                    </div>
+                  </div>
+                  <div className="text-center">
+                    <p className="text-sm text-gray-400">You</p>
+                    <p className="text-xl font-bold text-blue-500">
+                      {lifePoints} LP
+                    </p>
+                    <div className="flex mt-2">
+                      <button
+                        className="px-2 py-1 bg-gray-700 rounded-l-md hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                        onClick={() => updateLifePoints(lifePoints - 100)}
+                        disabled={gameOver}
+                      >
+                        <MinusIcon size={16} />
+                      </button>
+                      <button
+                        className="px-2 py-1 bg-gray-700 rounded-r-md hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                        onClick={() => updateLifePoints(lifePoints + 100)}
+                        disabled={gameOver}
+                      >
+                        <PlusIcon size={16} />
+                      </button>
+                    </div>
                   </div>
                 </div>
-              )}
-            </div>
-            {/* Player's Field and Hand (Hand below Field, both in one DragDropContext) */}
-            <div className="mb-8">
-              <h2 className="text-lg font-medium text-gray-300 mb-2">
-                Your Field
-              </h2>
-              <DragDropContext onDragEnd={onDragEnd}>
-                {/* Player's Combined Field (Monsters + Spells/Traps/Continuous) */}
-                <Droppable droppableId="player-field" direction="horizontal">
-                  {(provided) => (
-                    <div
-                      ref={provided.innerRef}
-                      {...provided.droppableProps}
-                      className="bg-gray-700 rounded-lg p-4 min-h-32 flex gap-4 border border-gray-600 mb-6"
+                {/* Option 2: Replace button with message during opponent's turn */}
+                <div style={{ width: "181.31px" }} className="flex-shrink-0">
+                  {turnPlayer === "player" ? (
+                    <button
+                      onClick={nextPhase}
+                      disabled={gameOver}
+                      className="w-full px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:ring-offset-2 focus:ring-offset-gray-800 mb-2 disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      {/* Render monsters first */}
-                      {playerMonsters.map((card, index) => {
-                        const monsterState = playerMonsterStates[index] || {
-                          position: "attack",
-                        };
-                        return (
+                      {phase === "Draw Phase" ? "Draw" : "Next Phase"}
+                    </button>
+                  ) : (
+                    <p className="text-sm text-gray-400 animate-pulse py-2 text-center">
+                      Opponent's turn...
+                    </p>
+                  )}
+                </div>
+              </div>
+              {/* Opponent's Field */}
+              <div className="mb-8">
+                <h2 className="text-lg font-medium text-gray-300 mb-2">
+                  Opponent's Field
+                </h2>
+                <DragDropContext onDragEnd={onDragEnd}>
+                  <Droppable
+                    droppableId="opponent-field"
+                    direction="horizontal"
+                  >
+                    {(provided) => (
+                      <div
+                        ref={provided.innerRef}
+                        {...provided.droppableProps}
+                        className="bg-gray-700 rounded-lg p-4 min-h-32 flex gap-4 border border-gray-600"
+                      >
+                        {opponentMonsters.map((card, index) => (
                           <Draggable
-                            key={`monster-${card.id}-${index}`}
-                            draggableId={`monster-${card.id}-${index}`}
+                            key={`${card.id}-${index}`}
+                            draggableId={`${card.id}-${index}`}
                             index={index}
                           >
                             {(provided) => (
@@ -1352,208 +1423,352 @@ const Game = () => {
                                 {...provided.draggableProps}
                                 {...provided.dragHandleProps}
                                 className={`bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border ${
-                                  selectedAttacker === index
-                                    ? "border-yellow-400 ring-2 ring-yellow-400"
+                                  battlePhaseState === "attacking"
+                                    ? "cursor-pointer hover:border-red-400"
                                     : "border-gray-600"
-                                } ${
-                                  phase === "Battle Phase" &&
-                                  turnPlayer === "player" &&
-                                  !hasAttacked[index]
-                                    ? "cursor-pointer hover:border-blue-400"
-                                    : ""
-                                } relative`}
+                                }`}
                                 onClick={() => {
                                   if (
-                                    phase === "Battle Phase" &&
-                                    turnPlayer === "player" &&
-                                    battlePhaseState === "selecting" &&
-                                    !hasAttacked[index]
+                                    battlePhaseState === "attacking" &&
+                                    selectedAttacker !== null
                                   ) {
-                                    handleSelectAttacker(index);
+                                    handleSelectTarget(index);
                                   }
                                 }}
+                                style={{ position: "relative" }}
+                              >
+                                <img
+                                  src={card.image || "/images/background.png"}
+                                  alt={card.name}
+                                  className="w-full h-full object-cover"
+                                />
+                                {card.atk && (
+                                  <div className="absolute bottom-0 left-0 right-0 bg-black bg-opacity-70 text-xs text-white text-center">
+                                    ATK: {card.atk}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </Draggable>
+                        ))}
+                        {/* Add opponent's spell/trap cards to the same field */}
+                        {opponentSpells.map((card, index) => (
+                          <Draggable
+                            key={`${card.id}-${
+                              index + opponentMonsters.length
+                            }`}
+                            draggableId={`${card.id}-${
+                              index + opponentMonsters.length
+                            }`}
+                            index={index + opponentMonsters.length}
+                          >
+                            {(provided) => (
+                              <div
+                                ref={provided.innerRef}
+                                {...provided.draggableProps}
+                                {...provided.dragHandleProps}
+                                className="bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border border-gray-600 relative"
+                              >
+                                <img
+                                  src={card.image || "/images/background.png"}
+                                  alt={card.name}
+                                  className="w-full h-full object-cover"
+                                />
+                                {/* Spell/Trap type indicator */}
+                                <div
+                                  className={`absolute top-1 left-1 px-1 text-xs font-bold rounded ${
+                                    card.cardType === "spell"
+                                      ? "bg-green-600 text-white"
+                                      : card.cardType === "trap"
+                                      ? "bg-purple-600 text-white"
+                                      : "bg-gray-600 text-white"
+                                  }`}
+                                >
+                                  {card.cardType === "spell" ? "S" : "T"}
+                                </div>
+                              </div>
+                            )}
+                          </Draggable>
+                        ))}
+                        {/* Direct Attack Option */}
+                        {opponentMonsters.length === 0 &&
+                          battlePhaseState === "attacking" && (
+                            <div
+                              className="bg-red-800 rounded-md w-24 h-36 flex-shrink-0 overflow-hidden border border-red-500 cursor-pointer flex items-center justify-center"
+                              onClick={() => handleSelectTarget(null, true)}
+                            >
+                              <div className="text-white text-center p-2">
+                                <div className="font-bold">Direct</div>
+                                <div className="font-bold">Attack</div>
+                                <div className="text-xs mt-2">
+                                  Click to attack directly
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        {opponentMonsters.length === 0 &&
+                          opponentSpells.length === 0 && (
+                            <div className="w-full flex items-center justify-center">
+                              <p className="text-gray-400">
+                                Opponent’s field is empty
+                              </p>
+                            </div>
+                          )}
+                        {provided.placeholder}
+                      </div>
+                    )}
+                  </Droppable>
+                </DragDropContext>
+                {/* Battle Log Display */}
+                {phase === "Battle Phase" && battleLog.length > 0 && (
+                  <div className="mb-4 p-3 bg-gray-900 rounded-lg">
+                    <h3 className="text-md font-medium text-yellow-400 mb-2">
+                      Battle Log
+                    </h3>
+                    <div className="max-h-32 overflow-y-auto">
+                      {battleLog.map((log, index) => (
+                        <p key={index} className="text-sm text-gray-300 mb-1">
+                          {log}
+                        </p>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+              {/* Player's Field and Hand (Hand below Field, both in one DragDropContext) */}
+              <div className="mb-8">
+                <h2 className="text-lg font-medium text-gray-300 mb-2">
+                  Your Field
+                </h2>
+                <DragDropContext onDragEnd={onDragEnd}>
+                  {/* Player's Combined Field (Monsters + Spells/Traps/Continuous) */}
+                  <Droppable droppableId="player-field" direction="horizontal">
+                    {(provided) => (
+                      <div
+                        ref={provided.innerRef}
+                        {...provided.droppableProps}
+                        className="bg-gray-700 rounded-lg p-4 min-h-32 flex gap-4 border border-gray-600 mb-6"
+                      >
+                        {/* Render monsters first */}
+                        {playerMonsters.map((card, index) => {
+                          const monsterState = playerMonsterStates[index] || {
+                            position: "attack",
+                          };
+                          return (
+                            <Draggable
+                              key={`monster-${card.id}-${index}`}
+                              draggableId={`monster-${card.id}-${index}`}
+                              index={index}
+                            >
+                              {(provided) => (
+                                <div
+                                  ref={provided.innerRef}
+                                  {...provided.draggableProps}
+                                  {...provided.dragHandleProps}
+                                  className={`bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border ${
+                                    selectedAttacker === index
+                                      ? "border-yellow-400 ring-2 ring-yellow-400"
+                                      : "border-gray-600"
+                                  } ${
+                                    phase === "Battle Phase" &&
+                                    turnPlayer === "player" &&
+                                    !hasAttacked[index]
+                                      ? "cursor-pointer hover:border-blue-400"
+                                      : ""
+                                  } relative`}
+                                  onClick={() => {
+                                    if (
+                                      phase === "Battle Phase" &&
+                                      turnPlayer === "player" &&
+                                      battlePhaseState === "selecting" &&
+                                      !hasAttacked[index]
+                                    ) {
+                                      handleSelectAttacker(index);
+                                    }
+                                  }}
+                                >
+                                  <img
+                                    src={card.image}
+                                    alt={card.name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                  {/* Position indicator */}
+                                  <div
+                                    className={`absolute top-1 left-1 px-1 text-xs font-bold rounded ${
+                                      monsterState.position === "attack"
+                                        ? "bg-red-600 text-white"
+                                        : "bg-blue-600 text-white"
+                                    }`}
+                                  >
+                                    {monsterState.position === "attack"
+                                      ? "ATK"
+                                      : "DEF"}
+                                  </div>
+                                  {/* Stats display */}
+                                  <div className="absolute bottom-0 left-0 right-0 bg-black bg-opacity-70 text-xs text-white p-1">
+                                    <div>ATK: {card.atk || 0}</div>
+                                    <div>DEF: {card.def || 0}</div>
+                                  </div>
+                                  {/* Flip position button */}
+                                  {phase === "Main Phase" &&
+                                    turnPlayer === "player" && (
+                                      <button
+                                        className="absolute top-6 left-1 bg-green-600 text-white text-xs px-1 rounded hover:bg-green-700"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          changeMonsterPosition(index);
+                                        }}
+                                      >
+                                        Flip
+                                      </button>
+                                    )}
+                                  {/* Attack status */}
+                                  {hasAttacked[index] && (
+                                    <div className="absolute top-1 right-1 bg-gray-800 text-xs text-white px-1 rounded">
+                                      Attacked
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </Draggable>
+                          );
+                        })}
+                        {/* Render normal spells/traps after monsters */}
+                        {playerSpells.map((card, index) => (
+                          <Draggable
+                            key={`spell-${card.id}-${index}`}
+                            draggableId={`spell-${card.id}-${index}`}
+                            index={playerMonsters.length + index}
+                          >
+                            {(provided) => (
+                              <div
+                                ref={provided.innerRef}
+                                {...provided.draggableProps}
+                                {...provided.dragHandleProps}
+                                className="bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border border-gray-600 relative"
                               >
                                 <img
                                   src={card.image}
                                   alt={card.name}
                                   className="w-full h-full object-cover"
                                 />
-                                {/* Position indicator */}
+                                {/* Spell/Trap type indicator */}
                                 <div
                                   className={`absolute top-1 left-1 px-1 text-xs font-bold rounded ${
-                                    monsterState.position === "attack"
-                                      ? "bg-red-600 text-white"
-                                      : "bg-blue-600 text-white"
+                                    card.cardType === "spell"
+                                      ? "bg-green-600 text-white"
+                                      : card.cardType === "trap"
+                                      ? "bg-purple-600 text-white"
+                                      : "bg-gray-600 text-white"
                                   }`}
                                 >
-                                  {monsterState.position === "attack"
-                                    ? "ATK"
-                                    : "DEF"}
+                                  {card.cardType === "spell" ? "S" : "T"}
                                 </div>
-                                {/* Stats display */}
-                                <div className="absolute bottom-0 left-0 right-0 bg-black bg-opacity-70 text-xs text-white p-1">
-                                  <div>ATK: {card.atk || 0}</div>
-                                  <div>DEF: {card.def || 0}</div>
-                                </div>
-                                {/* Flip position button */}
-                                {phase === "Main Phase" &&
-                                  turnPlayer === "player" && (
+                                {/* Activation button for spells only */}
+                                {card.cardType === "spell" &&
+                                  turnPlayer === "player" &&
+                                  phase === "Main Phase" && (
                                     <button
-                                      className="absolute top-6 left-1 bg-green-600 text-white text-xs px-1 rounded hover:bg-green-700"
+                                      className="absolute bottom-1 left-1 right-1 bg-blue-600 text-white text-xs px-1 rounded hover:bg-blue-700"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        changeMonsterPosition(index);
+                                        activateSpellEffect(index, card);
                                       }}
                                     >
-                                      Flip
+                                      Activate
                                     </button>
                                   )}
-                                {/* Attack status */}
-                                {hasAttacked[index] && (
-                                  <div className="absolute top-1 right-1 bg-gray-800 text-xs text-white px-1 rounded">
-                                    Attacked
-                                  </div>
-                                )}
                               </div>
                             )}
                           </Draggable>
-                        );
-                      })}
-                      {/* Render normal spells/traps after monsters */}
-                      {playerSpells.map((card, index) => (
-                        <Draggable
-                          key={`spell-${card.id}-${index}`}
-                          draggableId={`spell-${card.id}-${index}`}
-                          index={playerMonsters.length + index}
-                        >
-                          {(provided) => (
-                            <div
-                              ref={provided.innerRef}
-                              {...provided.draggableProps}
-                              {...provided.dragHandleProps}
-                              className="bg-gray-800 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border border-gray-600 relative"
-                            >
-                              <img
-                                src={card.image}
-                                alt={card.name}
-                                className="w-full h-full object-cover"
-                              />
-                              {/* Spell/Trap type indicator */}
-                              <div
-                                className={`absolute top-1 left-1 px-1 text-xs font-bold rounded ${
-                                  card.cardType === "spell"
-                                    ? "bg-green-600 text-white"
-                                    : card.cardType === "trap"
-                                    ? "bg-purple-600 text-white"
-                                    : "bg-gray-600 text-white"
-                                }`}
-                              >
-                                {card.cardType === "spell" ? "S" : "T"}
-                              </div>
-                              {/* Activation button for spells only */}
-                              {card.cardType === "spell" &&
-                                turnPlayer === "player" &&
-                                phase === "Main Phase" && (
-                                  <button
-                                    className="absolute bottom-1 left-1 right-1 bg-blue-600 text-white text-xs px-1 rounded hover:bg-blue-700"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      activateSpellEffect(index, card);
-                                    }}
-                                  >
-                                    Activate
-                                  </button>
-                                )}
+                        ))}
+                        {/* Render continuous spells after normal spells/traps */}
+                        {continuousSpells.map((card, index) => (
+                          <div
+                            key={`continuous-spell-${card.id}-${index}`}
+                            className="bg-green-900 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border-2 border-green-500 relative opacity-90"
+                          >
+                            <img
+                              src={card.image}
+                              alt={card.name}
+                              className="w-full h-full object-cover"
+                            />
+                            <div className="absolute top-1 left-1 px-1 text-xs font-bold rounded bg-green-700 text-white">
+                              CONT
+                            </div>
+                          </div>
+                        ))}
+                        {playerMonsters.length === 0 &&
+                          playerSpells.length === 0 &&
+                          continuousSpells.length === 0 && (
+                            <div className="w-full flex items-center justify-center">
+                              <p className="text-gray-400">
+                                Drag cards here to play them
+                              </p>
                             </div>
                           )}
-                        </Draggable>
-                      ))}
-                      {/* Render continuous spells after normal spells/traps */}
-                      {continuousSpells.map((card, index) => (
-                        <div
-                          key={`continuous-spell-${card.id}-${index}`}
-                          className="bg-green-900 rounded-md w-20 h-28 flex-shrink-0 overflow-hidden border-2 border-green-500 relative opacity-90"
-                        >
-                          <img
-                            src={card.image}
-                            alt={card.name}
-                            className="w-full h-full object-cover"
-                          />
-                          <div className="absolute top-1 left-1 px-1 text-xs font-bold rounded bg-green-700 text-white">
-                            CONT
-                          </div>
-                        </div>
-                      ))}
-                      {playerMonsters.length === 0 &&
-                        playerSpells.length === 0 &&
-                        continuousSpells.length === 0 && (
-                          <div className="w-full flex items-center justify-center">
-                            <p className="text-gray-400">
-                              Drag cards here to play them
-                            </p>
-                          </div>
-                        )}
-                      {provided.placeholder}
-                    </div>
-                  )}
-                </Droppable>
-                {/* Player's Hand (directly below field) */}
-                <h2 className="text-lg font-medium text-gray-300 mb-2 mt-8">
-                  Your Hand
-                </h2>
-                <Droppable droppableId="player-hand" direction="horizontal">
-                  {(provided) => (
-                    <div
-                      ref={provided.innerRef}
-                      {...provided.droppableProps}
-                      className="bg-gray-700 rounded-lg p-4 flex gap-4 overflow-x-auto border border-gray-600 items-center"
-                      style={{ height: "12rem" }}
-                    >
-                      {playerHand.map((card, index) => (
-                        <Draggable
-                          key={`${card.id}-${index}`}
-                          draggableId={`${card.id}-${index}`}
-                          index={index}
-                        >
-                          {(provided) => (
-                            <div
-                              ref={provided.innerRef}
-                              {...provided.draggableProps}
-                              {...provided.dragHandleProps}
-                              className={
-                                "bg-gray-800 rounded-md w-24 h-36 flex-shrink-0 overflow-hidden border border-gray-600 hover:border-yellow-400 transition-transform hover:-translate-y-2 hover:scale-105 hover:z-10 relative"
-                              }
-                            >
-                              <img
-                                src={card.image}
-                                alt={card.name}
-                                className="w-full h-full object-cover"
-                              />
-                              {/* Card type indicator */}
+                        {provided.placeholder}
+                      </div>
+                    )}
+                  </Droppable>
+                  {/* Player's Hand (directly below field) */}
+                  <h2 className="text-lg font-medium text-gray-300 mb-2 mt-8">
+                    Your Hand
+                  </h2>
+                  <Droppable droppableId="player-hand" direction="horizontal">
+                    {(provided) => (
+                      <div
+                        ref={provided.innerRef}
+                        {...provided.droppableProps}
+                        className="bg-gray-700 rounded-lg p-4 flex gap-4 overflow-x-auto border border-gray-600 items-center"
+                        style={{ height: "12rem" }}
+                      >
+                        {playerHand.map((card, index) => (
+                          <Draggable
+                            key={`${card.id}-${index}`}
+                            draggableId={`${card.id}-${index}`}
+                            index={index}
+                          >
+                            {(provided) => (
                               <div
-                                className={`absolute top-1 left-1 px-1 text-xs font-bold rounded ${
-                                  card.cardType === "monster"
-                                    ? "bg-red-600 text-white"
-                                    : card.cardType === "spell"
-                                    ? "bg-green-600 text-white"
-                                    : card.cardType === "trap"
-                                    ? "bg-purple-600 text-white"
-                                    : "bg-gray-600 text-white"
-                                }`}
+                                ref={provided.innerRef}
+                                {...provided.draggableProps}
+                                {...provided.dragHandleProps}
+                                className={
+                                  "bg-gray-800 rounded-md w-24 h-36 flex-shrink-0 overflow-hidden border border-gray-600 hover:border-yellow-400 transition-transform hover:-translate-y-2 hover:scale-105 hover:z-10 relative"
+                                }
                               >
-                                {card.cardType?.charAt(0).toUpperCase()}
+                                <img
+                                  src={card.image}
+                                  alt={card.name}
+                                  className="w-full h-full object-cover"
+                                />
+                                {/* Card type indicator */}
+                                <div
+                                  className={`absolute top-1 left-1 px-1 text-xs font-bold rounded ${
+                                    card.cardType === "monster"
+                                      ? "bg-red-600 text-white"
+                                      : card.cardType === "spell"
+                                      ? "bg-green-600 text-white"
+                                      : card.cardType === "trap"
+                                      ? "bg-purple-600 text-white"
+                                      : "bg-gray-600 text-white"
+                                  }`}
+                                >
+                                  {card.cardType?.charAt(0).toUpperCase()}
+                                </div>
                               </div>
-                            </div>
-                          )}
-                        </Draggable>
-                      ))}
-                      {provided.placeholder}
-                    </div>
-                  )}
-                </Droppable>
-              </DragDropContext>
+                            )}
+                          </Draggable>
+                        ))}
+                        {provided.placeholder}
+                      </div>
+                    )}
+                  </Droppable>
+                </DragDropContext>
+              </div>
             </div>
-          </div>
+          )}
           {/* Game Instructions */}
           <div className="bg-gray-800 rounded-lg p-6">
             <h2 className="text-xl font-bold text-yellow-500 mb-4">
