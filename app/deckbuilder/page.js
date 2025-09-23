@@ -350,7 +350,7 @@ export default function DeckBuilderPage() {
                   {/* Filter Options */}
                   {showFilters && (
                     <div className="p-4 bg-gray-700 rounded-md border border-gray-600 mb-4">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className={`grid grid-cols-1 sm:grid-cols-2 gap-4`}>
                         <div>
                           <label className="block text-sm font-medium text-gray-300 mb-1">
                             Card Type
@@ -359,7 +359,15 @@ export default function DeckBuilderPage() {
                             className="block w-full px-3 py-2 border border-gray-600 rounded-md bg-gray-600 text-white focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-yellow-500"
                             value={filters.type}
                             onChange={(e) =>
-                              setFilters({ ...filters, type: e.target.value })
+                              setFilters({
+                                ...filters,
+                                type: e.target.value,
+                                attribute:
+                                  e.target.value === "Monster" ||
+                                  e.target.value === ""
+                                    ? filters.attribute
+                                    : "",
+                              })
                             }
                           >
                             <option value="">All Types</option>
@@ -368,38 +376,50 @@ export default function DeckBuilderPage() {
                             <option value="Trap Card">Trap</option>
                           </select>
                         </div>
-                        <div>
-                          <label className="block text-sm font-medium text-gray-300 mb-1">
-                            Attribute
-                          </label>
-                          <select
-                            className="block w-full px-3 py-2 border border-gray-600 rounded-md bg-gray-600 text-white focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-yellow-500"
-                            value={filters.attribute}
-                            onChange={(e) =>
-                              setFilters({
-                                ...filters,
-                                attribute: e.target.value,
-                              })
+                        {/* Only show attribute filter if Monster or All Types is selected */}
+                        {(filters.type === "Monster" ||
+                          filters.type === "") && (
+                          <div>
+                            <label className="block text-sm font-medium text-gray-300 mb-1">
+                              Attribute
+                            </label>
+                            <select
+                              className="block w-full px-3 py-2 border border-gray-600 rounded-md bg-gray-600 text-white focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:border-yellow-500"
+                              value={filters.attribute}
+                              onChange={(e) =>
+                                setFilters({
+                                  ...filters,
+                                  attribute: e.target.value,
+                                })
+                              }
+                            >
+                              <option value="">All Attributes</option>
+                              {attributeOptions.map((attr) => (
+                                <option key={attr} value={attr}>
+                                  {attr.charAt(0).toUpperCase() +
+                                    attr.slice(1).toLowerCase()}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        )}
+                        {/* Reset button: full width if only one dropdown, else right-aligned */}
+                        <div
+                          className={`flex ${
+                            filters.type === "Monster" || filters.type === ""
+                              ? "justify-end sm:col-span-2"
+                              : "justify-end col-span-1 mt-2" // mt-2 only when attribute is hidden
+                          }`}
+                        >
+                          <button
+                            className="px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:ring-offset-2 focus:ring-offset-gray-800 w-full sm:w-auto"
+                            onClick={() =>
+                              setFilters({ type: "", attribute: "" })
                             }
                           >
-                            <option value="">All Attributes</option>
-                            {attributeOptions.map((attr) => (
-                              <option key={attr} value={attr}>
-                                {attr}
-                              </option>
-                            ))}
-                          </select>
+                            Reset Filters
+                          </button>
                         </div>
-                      </div>
-                      <div className="mt-4 flex justify-end">
-                        <button
-                          className="px-4 py-2 bg-yellow-600 text-white rounded-md hover:bg-yellow-700 focus:outline-none focus:ring-2 focus:ring-yellow-500 focus:ring-offset-2 focus:ring-offset-gray-800"
-                          onClick={() =>
-                            setFilters({ type: "", attribute: "" })
-                          }
-                        >
-                          Reset Filters
-                        </button>
                       </div>
                     </div>
                   )}
