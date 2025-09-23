@@ -258,7 +258,7 @@ const Game = () => {
   };
   // Reset attack and position change status for all monsters
   const resetAttackStatus = () => {
-    setHasAttacked([]);
+    setHasAttacked(new Array(playerMonsters.length).fill(false));
     setPlayerMonsterStates(
       playerMonsterStates.map((state) => ({
         ...state,
@@ -461,25 +461,45 @@ const Game = () => {
       selectedAttacker === null
     )
       return;
+    // Check if this monster has already attacked this turn
+    if (hasAttacked[selectedAttacker]) {
+      alert("This monster has already attacked this turn!");
+      setSelectedAttacker(null);
+      setBattlePhaseState("selecting");
+      return;
+    }
+
     if (isDirectAttack && opponentMonsters.length === 0) {
       // Direct attack
       const attacker = playerMonsters[selectedAttacker];
-      const damage = attacker.atk || 1000; // Use actual ATK or default to 1000
+      const damage = attacker.atk || 1000;
       updateOpponentLifePoints(opponentLifePoints - damage);
       setBattleLog([
         ...battleLog,
         `${attacker.name} directly attacks for ${damage} damage!`,
       ]);
+      // Mark attacker as having attacked
+      const newHasAttacked = [...hasAttacked];
+      newHasAttacked[selectedAttacker] = true;
+      setHasAttacked(newHasAttacked);
     } else if (!isDirectAttack) {
       // Attack opponent's monster
       setSelectedTarget(targetIndex);
       resolveBattle(selectedAttacker, targetIndex);
+      return; // Don't reset here - resolveBattle will handle it
     }
+    // Reset selection
     setSelectedAttacker(null);
     setBattlePhaseState("selecting");
   };
 
   const resolveBattle = (attackerIndex, defenderIndex) => {
+    // Check if this monster has already attacked this turn
+    if (hasAttacked[attackerIndex]) {
+      alert("This monster has already attacked this turn!");
+      return;
+    }
+
     // Helper to send destroyed monsters to graveyard (player's cards only)
     const sendDestroyedToGraveyard = (oldArr, newArr, isPlayerCard) => {
       if (oldArr.length > newArr.length) {
@@ -600,10 +620,15 @@ const Game = () => {
     setOpponentMonsterStates(newOpponentMonsterStates);
     setPlayerMonsterStates(newPlayerMonsterStates);
     setBattleLog(newBattleLog);
-    // Mark attacker as having attacked
+
+    // Mark attacker as having attacked (CRITICAL FIX)
     const newHasAttacked = [...hasAttacked];
     newHasAttacked[attackerIndex] = true;
     setHasAttacked(newHasAttacked);
+
+    // Reset battle phase state
+    setSelectedAttacker(null);
+    setBattlePhaseState("selecting");
   };
 
   const resetBattlePhase = () => {
@@ -1605,9 +1630,10 @@ const Game = () => {
                                   } ${
                                     phase === "Battle Phase" &&
                                     turnPlayer === "player" &&
-                                    !hasAttacked[index]
+                                    !hasAttacked[index] &&
+                                    battlePhaseState === "selecting"
                                       ? "cursor-pointer hover:border-blue-400"
-                                      : ""
+                                      : "cursor-default"
                                   } relative`}
                                   onClick={() => {
                                     if (
@@ -1655,12 +1681,19 @@ const Game = () => {
                                         Flip
                                       </button>
                                     )}
-                                  {/* Attack status */}
+                                  {/* Attack status indicator */}
                                   {hasAttacked[index] && (
-                                    <div className="absolute top-1 right-1 bg-gray-800 text-xs text-white px-1 rounded">
+                                    <div className="absolute top-1 right-1 bg-red-600 text-white text-xs px-1 rounded">
                                       Attacked
                                     </div>
                                   )}
+                                  {/* Only show hover effect if can attack */}
+                                  {phase === "Battle Phase" &&
+                                    turnPlayer === "player" &&
+                                    !hasAttacked[index] &&
+                                    battlePhaseState === "selecting" && (
+                                      <div className="absolute inset-0 bg-blue-400 opacity-0 hover:opacity-20 transition-opacity rounded-md pointer-events-none" />
+                                    )}
                                 </div>
                               )}
                             </Draggable>
