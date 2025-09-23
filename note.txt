@@ -1,0 +1,7 @@
+For the next implementation, fix the rematch button to automatically use the 
+recently used deck rather than selecting a new deck like the new game do. It 
+is in order to have a clear distinction between the two buttons 
+
+The deck selection modal in the game page must have an x button that redirects 
+you to home, and a text which redirects you to the deck builder when there is 
+no deck to be selected.
