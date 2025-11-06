@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Yu-Gi-Oh Express — Card Search</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="header-inner">
+        <div class="brand">
+          <h1>Yu-Gi-Oh Card Search</h1>
+          <p>
+            Search cards (partial names allowed). Results proxied through this
+            server.
+          </p>
+        </div>
+        <div id="auth" class="auth">
+          <!-- Inserted by app.js: shows login/signup or current user + logout -->
+          <a href="/signup.html" id="signupLink">Sign up</a>
+          <a href="/login.html" id="loginLink">Log in</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <div class="search">
+        <input
+          id="q"
+          placeholder="Search for a card..."
+          aria-label="Search for a card"
+        />
+        <button id="searchBtn">Search</button>
+      </div>
+
+      <div id="results" class="grid"></div>
+
+      <div id="pagination" class="pagination" aria-label="Pagination"></div>
+
+      <div id="modal" class="modal hidden">
+        <div class="modal-content">
+          <button id="close" class="modal-close" aria-label="Close">
+            &times;
+          </button>
+          <div id="cardDetail"></div>
+        </div>
+      </div>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
